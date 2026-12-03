@@ -8,7 +8,9 @@ import io.phasetwo.service.model.jpa.entity.OrganizationRoleEntity;
 import io.phasetwo.service.model.jpa.entity.UserOrganizationRoleMappingEntity;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
+import java.util.Objects;
 import java.util.stream.Stream;
+import org.jboss.logging.Logger;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
@@ -17,6 +19,8 @@ import org.keycloak.models.utils.KeycloakModelUtils;
 
 public class OrganizationRoleAdapter
     implements OrganizationRoleModel, JpaModel<OrganizationRoleEntity> {
+
+  private static final Logger log = Logger.getLogger(OrganizationRoleAdapter.class);
 
   protected final KeycloakSession session;
   protected final OrganizationRoleEntity role;
@@ -77,8 +81,20 @@ public class OrganizationRoleAdapter
     return query
         .getResultStream()
         .map(UserOrganizationRoleMappingEntity::getUserId)
-        .map(uid -> session.users().getUserById(realm, uid))
+        .map(this::getMappedUserOrWarn)
+        .filter(Objects::nonNull)
         .filter(u -> u.getServiceAccountClientLink() == null);
+  }
+
+  private UserModel getMappedUserOrWarn(String userId) {
+    UserModel user = session.users().getUserById(realm, userId);
+    if (user == null) {
+      log.warnf(
+          "Organization role %s of organization %s has a mapping for user %s, but no user with"
+              + " that id exists. Skipping this mapping.",
+          role.getName(), org.getId(), userId);
+    }
+    return user;
   }
 
   @Override
