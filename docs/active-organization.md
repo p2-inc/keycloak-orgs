@@ -27,7 +27,7 @@ Currently, there is only one supported mode for "active organization" which is b
 This means that the active organization is kept in the user's attributes, he doesn't need to select an organization each time he logs in.  
 - Upon login, the last active organization will be used.  
 - If the user doesn't have an active organization attribute and belong to one or more organization, the first one is taken by default.  
-- Switching organization create a new session for the user (it return a new access token).
+- Switching organization returns a new access token issued on the user's current session (or, with `tokens=false`, only switches).
 
 #### Important note (`ATTRIBUTE_MODE`) before v24.x+
 **Starting of the version 24.x+, the org.ro.active is not visible and not editable by standard users.**
@@ -68,15 +68,25 @@ This endpoint allow a user to switch organization.
 
 Method: `PUT`  
 Path: `:realm/users/switch-organization`  
+Query parameters:
+- `tokens` (boolean, default `true`): when `false`, the endpoint only changes the active organization and returns `204 No Content`. The client picks up the new organization the next time it refreshes its tokens.
+
 Body: ```{ "id": "e8370df3-dab8-45d4-b95f-031f7e80dfc7" }```
 
 Possible Response:
 - 200: OK
   - Body contains a new access token, refresh token, ... same as keycloak `/token` endpoint.
+  - The tokens are issued on the caller's existing user session: they carry the same `sid` as the access token used to call the endpoint, no new session is created, and they end when that session ends (for example on logout).
+- 204: No Content
+  - With `tokens=false`.
+  - When the caller's access token is DPoP-bound (`cnf.jkt`), or the client requires DPoP. Tokens returned here could not be bound to the caller's key, so none are returned; refresh your tokens through the token endpoint (with a DPoP proof) to get the new organization.
+- 400: Bad Request
+  - When tokens are requested but the access token is not tied to a user session (for example a service account token, which has no `sid`). Call with `tokens=false` instead.
 - 401: Unauthorized
   - When the user try to switch to an organization where he is not a member.
+  - When the caller's user session has ended or expired.
 
-Note that switching organization create a new session for the user.
+The active organization is only changed when the request succeeds.
 
 ### Active organization
 This endpoint allow a user to get its active organization.

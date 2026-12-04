@@ -19,6 +19,7 @@ import io.phasetwo.service.util.TokenManager;
 import jakarta.validation.Valid;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.NotAuthorizedException;
 import jakarta.ws.rs.NotFoundException;
@@ -27,6 +28,7 @@ import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.util.ArrayList;
@@ -38,6 +40,8 @@ import org.keycloak.events.EventBuilder;
 import org.keycloak.events.admin.OperationType;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.UserModel;
+import org.keycloak.models.UserSessionModel;
+import org.keycloak.representations.AccessToken;
 
 /** */
 @JBossLog
@@ -117,11 +121,21 @@ public class UserResource extends OrganizationAdminResource {
         .map(i -> convertInvitationModelToInvitation(i));
   }
 
+  /**
+   * Switch the caller's active organization.
+   *
+   * <p>By default the response is a new token set (as from the token endpoint) issued on the
+   * caller's existing user session, so it carries the same {@code sid}. With {@code tokens=false}
+   * only the active organization is changed and the response is {@code 204 No Content}; the caller
+   * picks up the new organization on its next refresh. A DPoP-bound caller always gets {@code 204},
+   * because tokens returned here could not be bound to its key.
+   */
   @PUT
   @Path("/switch-organization")
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
-  public Response switchActiveOrganization(@Valid SwitchOrganization body) {
+  public Response switchActiveOrganization(
+      @Valid SwitchOrganization body, @QueryParam("tokens") @DefaultValue("true") boolean tokens) {
 
     OrganizationModel organization = orgs.getOrganizationById(realm, body.getId());
 
@@ -133,10 +147,20 @@ public class UserResource extends OrganizationAdminResource {
       throw new NotAuthorizedException("Not a member of this organization.");
     }
 
+    AccessToken token = auth.getToken();
+    boolean issueTokens = tokens && TokenManager.canIssueTokens(realm, token);
+
+    // Resolve the caller's session before changing anything, so a refused request has no effect.
+    TokenManager tokenManager = null;
+    UserSessionModel userSession = null;
+    if (issueTokens) {
+      tokenManager = new TokenManager(session, token, realm, user);
+      userSession = tokenManager.resolveCallerSession();
+    }
+
     // attribute based active organization
     var currentActiveOrganization = user.getFirstAttribute(ACTIVE_ORGANIZATION);
     user.setAttribute(ACTIVE_ORGANIZATION, Collections.singletonList(body.getId()));
-    TokenManager tokenManager = new TokenManager(session, auth.getToken(), realm, user);
     EventBuilder event = new EventBuilder(realm, session, connection);
 
     event
@@ -145,7 +169,11 @@ public class UserResource extends OrganizationAdminResource {
         .detail("new_active_organization_id", body.getId())
         .detail("previous_active_organization_id", currentActiveOrganization)
         .success();
-    return Response.ok(tokenManager.generateTokens()).build();
+
+    if (!issueTokens) {
+      return Response.noContent().build();
+    }
+    return Response.ok(tokenManager.generateTokens(userSession)).build();
   }
 
   @GET
