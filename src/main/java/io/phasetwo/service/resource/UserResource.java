@@ -1,6 +1,7 @@
 package io.phasetwo.service.resource;
 
 import static io.phasetwo.service.Orgs.ACTIVE_ORGANIZATION;
+import static io.phasetwo.service.Orgs.ORG_CONFIG_SWITCH_ORGANIZATION_TOKENS_KEY;
 import static io.phasetwo.service.resource.Converters.convertInvitationModelToInvitation;
 import static io.phasetwo.service.resource.Converters.convertOrganizationModelToOrganization;
 import static io.phasetwo.service.resource.Converters.convertOrganizationRole;
@@ -129,6 +130,10 @@ public class UserResource extends OrganizationAdminResource {
    * only the active organization is changed and the response is {@code 204 No Content}; the caller
    * picks up the new organization on its next refresh. A DPoP-bound caller always gets {@code 204},
    * because tokens returned here could not be bound to its key.
+   *
+   * <p>The token response is deprecated and goes away in the next major version. A realm can opt
+   * into that behavior now by setting {@code switchOrganizationTokensEnabled=false} in the
+   * organizations config, which makes every call return {@code 204} whatever {@code tokens} says.
    */
   @PUT
   @Path("/switch-organization")
@@ -148,7 +153,10 @@ public class UserResource extends OrganizationAdminResource {
     }
 
     AccessToken token = auth.getToken();
-    boolean issueTokens = tokens && TokenManager.canIssueTokens(realm, token);
+    boolean issueTokens =
+        tokens
+            && realm.getAttribute(ORG_CONFIG_SWITCH_ORGANIZATION_TOKENS_KEY, true)
+            && TokenManager.canIssueTokens(realm, token);
 
     // Resolve the caller's session before changing anything, so a refused request has no effect.
     TokenManager tokenManager = null;

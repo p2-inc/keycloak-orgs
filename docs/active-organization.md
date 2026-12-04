@@ -71,6 +71,8 @@ Path: `:realm/users/switch-organization`
 Query parameters:
 - `tokens` (boolean, default `true`): when `false`, the endpoint only changes the active organization and returns `204 No Content`. The client picks up the new organization the next time it refreshes its tokens.
 
+> **Deprecated: the token response.** In the next major version (the Keycloak 27 release), this endpoint will only switch the active organization and always return `204 No Content`; clients refresh their tokens through the token endpoint to pick up the new organization. Call it with `tokens=false` now. To opt a whole realm into the new behavior early, set `switchOrganizationTokensEnabled` to `false` in the organizations config (`PUT /:realm/orgs/config`); every call then returns `204`, whatever `tokens` says.
+
 Body: ```{ "id": "e8370df3-dab8-45d4-b95f-031f7e80dfc7" }```
 
 Possible Response:
@@ -78,7 +80,7 @@ Possible Response:
   - Body contains a new access token, refresh token, ... same as keycloak `/token` endpoint.
   - The tokens are issued on the caller's existing user session: they carry the same `sid` as the access token used to call the endpoint, no new session is created, and they end when that session ends (for example on logout).
 - 204: No Content
-  - With `tokens=false`.
+  - With `tokens=false`, or when the realm's `switchOrganizationTokensEnabled` setting is `false`.
   - When the caller's access token is DPoP-bound (`cnf.jkt`), or the client requires DPoP. Tokens returned here could not be bound to the caller's key, so none are returned; refresh your tokens through the token endpoint (with a DPoP proof) to get the new organization.
 - 400: Bad Request
   - When tokens are requested but the access token is not tied to a user session (for example a service account token, which has no `sid`). Call with `tokens=false` instead.

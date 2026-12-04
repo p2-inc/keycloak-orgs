@@ -33,6 +33,8 @@ public class Orgs {
       "_providerConfig.orgs.config.defaultApplicationUri";
   public static final String ORG_CONFIG_SCIM_ENABLED_KEY =
       "_providerConfig.orgs.config.scimEnabled";
+  public static final String ORG_CONFIG_SWITCH_ORGANIZATION_TOKENS_KEY =
+      "_providerConfig.orgs.config.switchOrganizationTokens";
   public static final String ORG_VALIDATION_PENDING_CONFIG_KEY =
       "home.idp.discovery.validationPending";
   public static final String ORG_SHARED_IDP_KEY = "home.idp.discovery.shared";

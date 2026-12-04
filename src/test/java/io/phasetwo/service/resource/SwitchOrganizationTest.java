@@ -16,6 +16,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.phasetwo.client.openapi.model.OrganizationRepresentation;
 import io.phasetwo.service.AbstractOrganizationTest;
+import io.phasetwo.service.representation.OrganizationsConfig;
 import io.restassured.response.Response;
 import jakarta.ws.rs.core.Response.Status;
 import java.security.KeyPair;
@@ -271,6 +272,53 @@ class SwitchOrganizationTest extends AbstractOrganizationTest {
     } finally {
       keycloak.realm(REALM).clients().get(saUuid).remove();
     }
+  }
+
+  @Test
+  void realmSettingStopsTokenResponse() throws Exception {
+    assertThat(orgsConfig().getSwitchOrganizationTokens(), is(true));
+    String accessToken = login().get("access_token").asText();
+    try {
+      setSwitchOrganizationTokens(false);
+      assertThat(orgsConfig().getSwitchOrganizationTokens(), is(false));
+
+      // without tokens=false, the realm setting still makes it a plain switch
+      Response response = bearerSwitch(accessToken, otherMemberOrgId);
+      assertThat(response.getStatusCode(), is(Status.NO_CONTENT.getStatusCode()));
+      assertThat(response.body().asString(), is(emptyString()));
+      assertThat(activeOrganization(), is(otherMemberOrgId));
+      assertThat(sessionCount(), is(1));
+
+      // a config update that leaves the field out keeps the setting
+      OrganizationsConfig unrelated = orgsConfig();
+      unrelated.setSwitchOrganizationTokens(null);
+      assertThat(
+          putRequest(unrelated, orgsConfigUrl()).getStatusCode(), is(Status.OK.getStatusCode()));
+      assertThat(orgsConfig().getSwitchOrganizationTokens(), is(false));
+      assertThat(
+          bearerSwitch(accessToken, memberOrgId).getStatusCode(),
+          is(Status.NO_CONTENT.getStatusCode()));
+    } finally {
+      setSwitchOrganizationTokens(true);
+    }
+    assertThat(
+        bearerSwitch(accessToken, otherMemberOrgId).getStatusCode(), is(Status.OK.getStatusCode()));
+  }
+
+  private void setSwitchOrganizationTokens(boolean enabled) throws Exception {
+    OrganizationsConfig config = orgsConfig();
+    config.setSwitchOrganizationTokens(enabled);
+    assertThat(putRequest(config, orgsConfigUrl()).getStatusCode(), is(Status.OK.getStatusCode()));
+  }
+
+  private OrganizationsConfig orgsConfig() throws Exception {
+    Response response = getRequest(keycloak, orgsConfigUrl());
+    assertThat(response.getStatusCode(), is(Status.OK.getStatusCode()));
+    return MAPPER.readValue(response.body().asString(), OrganizationsConfig.class);
+  }
+
+  private static String orgsConfigUrl() {
+    return getAuthUrl() + "/realms/" + REALM + "/orgs/config";
   }
 
   private JsonNode login() throws Exception {
