@@ -1,3 +1,19 @@
+# Release-on-merge: every push to main (other than CI-, editor- and docs-only changes) publishes
+# a release to Maven Central. Needs the SSH_PRIVATE_KEY, GPG_KEY, OSSRH_USERNAME and
+# OSSRH_PASSWORD secrets.
+#
+# Replaces qcastel/github-actions-maven-release, which ran every secret through a third-party
+# Docker image pulled by a mutable tag. The same release (first shipped in keycloak-bot-protection
+# #15) is written out as plain steps so every command that touches a secret is visible here:
+#   - pom version x.y-SNAPSHOT is released as x.y, tagged vx.y (annotated), with the commit
+#     messages the action wrote ("[ci skip] prepare release vx.y", "[ci skip] prepare for next
+#     development iteration"); main then moves to x.(y+1)-SNAPSHOT;
+#   - the jar, sources and javadoc are signed and deployed to Maven Central by oss-parent's
+#     `releases` profile (maven-gpg-plugin, nexus-staging-maven-plugin with autoReleaseAfterClose);
+#   - the release commits are signed with the same key, as the action did (commit.gpgsign).
+# Each secret is only in the environment of the step that uses it:
+#   GPG_KEY, OSSRH_USERNAME, OSSRH_PASSWORD -> "Build, sign and deploy"
+#   SSH_PRIVATE_KEY                         -> "Push the release commits and tag"
 name: release version
 
 on:
@@ -14,8 +30,12 @@ on:
   # Manual release from main, e.g. when a push was skipped by paths-ignore or a release run failed.
   workflow_dispatch:
 
+# The release pushes its commits and tag with the SSH deploy key, so the token only needs to read.
+permissions:
+  contents: read
+
 # A single merge can be delivered as more than one push event. Serialize release runs so they
-# don't race on release:prepare and push to main at the same time.
+# don't race to release the same version and push to main at the same time.
 concurrency:
   group: release-main
   cancel-in-progress: false
@@ -23,50 +43,144 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     # Releases only from main (a manual run can be started from any branch).
     if: "github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[ci skip]')"
+    env:
+      RELEASE_BOT_NAME: phasetwo-release-bot
+      RELEASE_BOT_EMAIL: support@phasetwo.io
+      # Long ID of the phasetwo-bot key in the GPG_KEY secret (fingerprint
+      # E4807551FD1AA57F0288882DBCC3366174BD7EF1).
+      GPG_KEY_ID: BCC3366174BD7EF1
+      MAVEN_ARGS: -B --no-transfer-progress
 
     steps:
-      - uses: actions/checkout@v6
+      # Full history and tags, so the tag check below sees every earlier release. The token is
+      # not left in .git/config: nothing after this step needs it, and the push uses the deploy key.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # No dependency cache: a release builds from Maven Central, not from a cache that other
+      # workflows write. server-id/-env-var only name the variables that ~/.m2/settings.xml reads
+      # the Central credentials from; the values are set on the deploy step alone.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          server-id: ossrh
+          server-username-env-var: OSSRH_USERNAME
+          server-password-env-var: OSSRH_PASSWORD
 
       # A queued run can start after an earlier run has already released and pushed to main.
       # Releasing from this commit again would fail at the push, so skip when main has moved on.
       - name: Check main is still at this commit
         id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          remote_sha=$(git ls-remote origin refs/heads/main | cut -f1)
+          remote_sha=$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)
           if [ "$remote_sha" != "$GITHUB_SHA" ]; then
             echo "main is at $remote_sha, not $GITHUB_SHA; skipping release"
             echo "stale=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Release
+      # x.y-SNAPSHOT -> release x.y, next x.(y+1)-SNAPSHOT: the action's
+      # ${parsedVersion.majorVersion}.${parsedVersion.minorVersion} and
+      # ${parsedVersion.majorVersion}.${parsedVersion.nextMinorVersion}-SNAPSHOT.
+      - name: Compute the release version
+        id: version
         if: steps.head.outputs.stale != 'true'
-        uses: qcastel/github-actions-maven-release@master
-        with:
-          release-branch-name: "main"
-          version-minor: true
+        run: |
+          set -euo pipefail
+          current=$(mvn -q org.apache.maven.plugins:maven-help-plugin:3.5.2:evaluate \
+            -Dexpression=project.version -DforceStdout)
+          if [[ ! "$current" =~ ^([0-9]+)\.([0-9]+)-SNAPSHOT$ ]]; then
+            echo "::error::pom version '$current' is not of the form x.y-SNAPSHOT"
+            exit 1
+          fi
+          release="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+          next="${BASH_REMATCH[1]}.$((10#${BASH_REMATCH[2]} + 1))-SNAPSHOT"
+          if git rev-parse -q --verify "refs/tags/v$release" >/dev/null; then
+            echo "::error::tag v$release already exists"
+            exit 1
+          fi
+          echo "Releasing $current as $release (tag v$release), next development version $next"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "next=$next" >> "$GITHUB_OUTPUT"
 
-          # The action skips any run whose head commit is authored by this name (its guard
-          # against releasing its own version-bump commits). Sync PRs from shared-github-actions
-          # are authored by phasetwo-bot, so release commits use a distinct name; otherwise a
-          # release can't run after a sync PR until someone else commits to main.
-          git-release-bot-name: "phasetwo-release-bot"
-          git-release-bot-email: "support@phasetwo.io"
+      # The signing key is imported into a keyring that exists only for this step and is deleted
+      # when it ends, whatever the outcome. Nothing is pushed here: if the deploy fails, main and
+      # the tags are untouched and the run can be repeated.
+      - name: Build, sign and deploy
+        if: steps.head.outputs.stale != 'true'
+        env:
+          GPG_KEY: ${{ secrets.GPG_KEY }}
+          OSSRH_USERNAME: ${{ secrets.OSSRH_USERNAME }}
+          OSSRH_PASSWORD: ${{ secrets.OSSRH_PASSWORD }}
+          RELEASE: ${{ steps.version.outputs.release }}
+          NEXT: ${{ steps.version.outputs.next }}
+        run: |
+          set -euo pipefail
+          GNUPGHOME="$(mktemp -d)"
+          export GNUPGHOME
+          cleanup() {
+            gpgconf --kill gpg-agent || true
+            rm -rf "$GNUPGHOME"
+          }
+          trap cleanup EXIT
+          # GPG_KEY is the base64-encoded secret key export (no passphrase).
+          printf '%s' "$GPG_KEY" | base64 -d | gpg --batch --quiet --import
+          unset GPG_KEY
+          gpg --batch --list-secret-keys "$GPG_KEY_ID" >/dev/null
 
-          maven-args: "-B -Dmaven.test.skip=true -DskipITs -Dmaven.deploy.skip=true -Dspotless.check.skip=true"
+          git config user.name "$RELEASE_BOT_NAME"
+          git config user.email "$RELEASE_BOT_EMAIL"
+          git config user.signingkey "$GPG_KEY_ID"
+          git config commit.gpgsign true
 
-          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          versions="org.codehaus.mojo:versions-maven-plugin:2.25.2"
 
-          gpg-enabled: true
-          # Long ID of the phasetwo-bot key in the GPG_KEY org secret (fingerprint
-          # E4807551FD1AA57F0288882DBCC3366174BD7EF1, rotated 2026-11-20).
-          gpg-key-id: BCC3366174BD7EF1
-          gpg-key: ${{ secrets.GPG_KEY }}
+          # Release commit and tag (local only until the push step).
+          mvn -q "$versions:set" -DnewVersion="$RELEASE" -DgenerateBackupPoms=false
+          mvn -q "$versions:set-scm-tag" -DnewTag="v$RELEASE" -DgenerateBackupPoms=false
+          git add -u -- '*pom.xml'
+          git commit -m "[ci skip] prepare release v$RELEASE"
+          git tag -a "v$RELEASE" -m "[ci skip]copy for tag v$RELEASE"
 
-          docker-registry-id: ossrh
-          docker-registry-username: ${{ secrets.OSSRH_USERNAME }}
-          docker-registry-password: ${{ secrets.OSSRH_PASSWORD }}
+          # The action's release:perform goals and arguments. Its -Dmaven.deploy.skip=true is
+          # dropped: nexus-staging-maven-plugin replaces maven-deploy-plugin and did not honor it.
+          mvn -Preleases -Dgpg.keyname="$GPG_KEY_ID" \
+            -Dmaven.test.skip=true -DskipITs -Dspotless.check.skip=true \
+            clean deploy
 
-          maven-development-version-number: ${parsedVersion.majorVersion}.${parsedVersion.nextMinorVersion}-SNAPSHOT
-          maven-release-version-number: ${parsedVersion.majorVersion}.${parsedVersion.minorVersion}
+          # Next development version.
+          mvn -q "$versions:set" -DnewVersion="$NEXT" -DgenerateBackupPoms=false
+          mvn -q "$versions:set-scm-tag" -DnewTag=HEAD -DgenerateBackupPoms=false
+          git add -u -- '*pom.xml'
+          git commit -m "[ci skip] prepare for next development iteration"
+
+      # The deploy key (base64-encoded, as the action expected it) is written to a directory that
+      # is deleted when the step ends. github.com's host keys are pinned (from
+      # https://api.github.com/meta) instead of trusted on first use. --atomic: the branch and the
+      # tag are pushed together or not at all.
+      - name: Push the release commits and tag
+        if: steps.head.outputs.stale != 'true'
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          RELEASE: ${{ steps.version.outputs.release }}
+        run: |
+          set -euo pipefail
+          ssh_dir="$(mktemp -d)"
+          trap 'rm -rf "$ssh_dir"' EXIT
+          (umask 077 && printf '%s' "$SSH_PRIVATE_KEY" | base64 -d > "$ssh_dir/id")
+          unset SSH_PRIVATE_KEY
+          cat > "$ssh_dir/known_hosts" <<'EOF'
+          github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+          github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
+          github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
+          EOF
+          export GIT_SSH_COMMAND="ssh -F /dev/null -i $ssh_dir/id -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ssh_dir/known_hosts"
+          git push --atomic "git@github.com:${GITHUB_REPOSITORY}.git" \
+            HEAD:refs/heads/main "refs/tags/v$RELEASE"
