@@ -79,11 +79,10 @@ Possible Response:
 - 200: OK
   - Body contains a new access token, refresh token, ... same as keycloak `/token` endpoint.
   - The tokens are issued on the caller's existing user session: they carry the same `sid` as the access token used to call the endpoint, no new session is created, and they end when that session ends (for example on logout).
+  - A caller whose access token is not tied to a user session (for example a service account token, which has no `sid`) gets tokens on a new session, as in earlier versions. The token response is deprecated; see [#536](https://github.com/p2-inc/keycloak-orgs/issues/536).
 - 204: No Content
   - With `tokens=false`, or when the realm's `switchOrganizationTokensEnabled` setting is `false`.
   - When the caller's access token is DPoP-bound (`cnf.jkt`), or the client requires DPoP. Tokens returned here could not be bound to the caller's key, so none are returned; refresh your tokens through the token endpoint (with a DPoP proof) to get the new organization.
-- 400: Bad Request
-  - When tokens are requested but the access token is not tied to a user session (for example a service account token, which has no `sid`). Call with `tokens=false` instead.
 - 401: Unauthorized
   - When the user try to switch to an organization where he is not a member.
   - When the caller's user session has ended or expired.

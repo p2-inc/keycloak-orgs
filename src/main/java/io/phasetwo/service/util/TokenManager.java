@@ -6,6 +6,8 @@ import jakarta.ws.rs.NotFoundException;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.keycloak.OAuth2Constants;
+import org.keycloak.authentication.AuthenticationProcessor;
 import org.keycloak.events.Errors;
 import org.keycloak.events.EventBuilder;
 import org.keycloak.models.AuthenticatedClientSessionModel;
@@ -82,16 +84,15 @@ public class TokenManager {
    * Find the caller's user session and check it is still usable. Call this before changing any
    * state, so a refused request leaves the user untouched.
    *
-   * @return the caller's valid, persistent user session
-   * @throws BadRequestException if the access token is not tied to a persistent user session (for
-   *     example a service account token)
+   * @return the caller's valid, persistent user session, or {@code null} when the access token is
+   *     not tied to a persistent user session (for example a service account token), in which case
+   *     the caller gets {@link #generateTokensOnNewSession()}
    * @throws NotAuthorizedException if the user session has ended, expired, or belongs to someone
    *     else
    */
   public UserSessionModel resolveCallerSession() {
     if (accessToken.getSessionId() == null) {
-      throw new BadRequestException(
-          "The access token is not tied to a user session. Use tokens=false.");
+      return null;
     }
     UserSessionUtil.UserSessionValidationResult result =
         UserSessionUtil.findValidSessionForAccessToken(
@@ -103,10 +104,54 @@ public class TokenManager {
       throw new NotAuthorizedException("Bearer", "User session not active");
     }
     if (userSession.getPersistenceState() == UserSessionModel.SessionPersistenceState.TRANSIENT) {
-      throw new BadRequestException(
-          "The access token is not tied to a persistent user session. Use tokens=false.");
+      return null;
     }
     return userSession;
+  }
+
+  /**
+   * The previous behavior, kept for callers without a persistent user session (service accounts):
+   * a new authentication session is attached to a new user session and a token set is issued on
+   * it. Deprecated with the token response; removed in the next major version
+   * (https://github.com/p2-inc/keycloak-orgs/issues/536).
+   *
+   * @return a {@link AccessTokenResponse}
+   */
+  @Deprecated
+  public AccessTokenResponse generateTokensOnNewSession() {
+    // Create new authSession with Default + Optional Scope matching old token
+    AuthenticationSessionModel authSession = getAuthSession(getScopeIds());
+
+    EventBuilder event =
+        new EventBuilder(
+            session.getContext().getRealm(), session, session.getContext().getConnection());
+    ClientSessionContext clientSessionCtx =
+        AuthenticationProcessor.attachSession(
+            authSession, null, session, realm, session.getContext().getConnection(), event);
+    UserSessionModel userSession = clientSessionCtx.getClientSession().getUserSession();
+
+    org.keycloak.protocol.oidc.TokenManager tokenManager =
+        new org.keycloak.protocol.oidc.TokenManager();
+    AccessTokenResponseBuilder responseBuilder =
+        tokenManager
+            .responseBuilder(realm, targetClient, event, session, userSession, clientSessionCtx)
+            .generateAccessToken();
+    responseBuilder.getAccessToken().audience(accessToken.getAudience());
+    responseBuilder.getAccessToken().setAllowedOrigins(accessToken.getAllowedOrigins());
+
+    boolean useRefreshToken = targetClientConfig.isUseRefreshToken();
+    if (useRefreshToken) {
+      responseBuilder.generateRefreshToken();
+    }
+
+    String scopeParam = clientSessionCtx.getClientSession().getNote(OAuth2Constants.SCOPE);
+    if (org.keycloak.util.TokenUtil.isOIDCRequest(scopeParam)) {
+      responseBuilder.generateIDToken().generateAccessTokenHash();
+    }
+
+    checkAndBindMtlsHoKToken(event, responseBuilder, useRefreshToken);
+
+    return responseBuilder.build();
   }
 
   /**

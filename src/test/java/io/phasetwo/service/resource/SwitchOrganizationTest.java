@@ -225,8 +225,9 @@ class SwitchOrganizationTest extends AbstractOrganizationTest {
   }
 
   @Test
-  void tokenWithoutUserSessionGetsNoTokens() throws Exception {
-    // a service account token is not tied to a user session (no sid)
+  void tokenWithoutUserSessionKeepsThePreviousBehavior() throws Exception {
+    // a service account token is not tied to a user session (no sid): tokens on a new session, as
+    // before this change (deprecated, https://github.com/p2-inc/keycloak-orgs/issues/536)
     String saClientId = "switch-org-sa";
     ClientRepresentation sa = new ClientRepresentation();
     sa.setClientId(saClientId);
@@ -256,8 +257,11 @@ class SwitchOrganizationTest extends AbstractOrganizationTest {
       assertThat(claims(accessToken).get("sid"), is(nullValue()));
 
       Response response = bearerSwitch(accessToken, memberOrgId);
-      assertThat(response.getStatusCode(), is(Status.BAD_REQUEST.getStatusCode()));
-      assertThat(activeOrganizationOf(saUserId), is(nullValue()));
+      assertThat(response.getStatusCode(), is(Status.OK.getStatusCode()));
+      assertThat(
+          MAPPER.readTree(response.body().asString()).get("access_token").asText().isEmpty(),
+          is(false));
+      assertThat(activeOrganizationOf(saUserId), is(memberOrgId));
 
       Response noTokens =
           given()

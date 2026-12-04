@@ -129,7 +129,8 @@ public class UserResource extends OrganizationAdminResource {
    * caller's existing user session, so it carries the same {@code sid}. With {@code tokens=false}
    * only the active organization is changed and the response is {@code 204 No Content}; the caller
    * picks up the new organization on its next refresh. A DPoP-bound caller always gets {@code 204},
-   * because tokens returned here could not be bound to its key.
+   * because tokens returned here could not be bound to its key. A caller without a persistent
+   * user session (a service account) keeps the previous behavior: tokens on a new session.
    *
    * <p>The token response is deprecated and goes away in the next major version. A realm can opt
    * into that behavior now by setting {@code switchOrganizationTokensEnabled=false} in the
@@ -180,6 +181,10 @@ public class UserResource extends OrganizationAdminResource {
 
     if (!issueTokens) {
       return Response.noContent().build();
+    }
+    if (userSession == null) {
+      // No persistent user session to reuse (service accounts): the previous behavior, deprecated.
+      return Response.ok(tokenManager.generateTokensOnNewSession()).build();
     }
     return Response.ok(tokenManager.generateTokens(userSession)).build();
   }
