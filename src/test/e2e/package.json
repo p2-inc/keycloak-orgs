@@ -5,10 +5,20 @@
   "keywords": [],
   "author": "mgll@egdm.fr",
   "devDependencies": {
-    "cypress": "^15.10.0",
-    "cypress-multi-reporters": "^2.0.5",
-    "mocha": "^11.7.5",
-    "mochawesome": "^7.1.4",
+    "cypress": "^15.21.2",
+    "cypress-multi-reporters": "^2.1.0",
+    "mocha": "^12.0.3",
+    "mochawesome": "^8.1.1",
     "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "glob": "^14.0.6",
+    "minimatch": "^11.0.8"
+  },
+  "pnpm": {
+    "overrides": {
+      "glob": "^14.0.6",
+      "minimatch": "^11.0.8"
+    }
   }
 }
