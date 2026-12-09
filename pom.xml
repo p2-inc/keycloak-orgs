@@ -407,7 +407,7 @@
     <dependency>
       <groupId>org.bouncycastle</groupId>
       <artifactId>bcprov-jdk18on</artifactId>
-      <version>1.78.1</version>
+      <version>1.85</version>
       <scope>provided</scope>
     </dependency>
 
@@ -503,7 +503,7 @@
     <dependency>
       <groupId>org.mariadb.jdbc</groupId>
       <artifactId>mariadb-java-client</artifactId>
-      <version>3.5.3</version>
+      <version>3.5.11</version>
       <scope>test</scope>
     </dependency>
     <dependency>
