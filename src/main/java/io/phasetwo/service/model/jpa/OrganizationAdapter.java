@@ -214,6 +214,15 @@ public class OrganizationAdapter implements OrganizationModel, JpaModel<ExtOrgan
       predicates.add(root.get("userId").in(subquery));
     }
 
+    // Service-account users (e.g. an API credential's client) can be org members, but they are
+    // not people: leave them out here, not after paging, so pages stay full and the list matches
+    // getMembersCount.
+    Subquery<String> serviceAccounts = criteriaQuery.subquery(String.class);
+    Root<UserEntity> serviceAccountRoot = serviceAccounts.from(UserEntity.class);
+    serviceAccounts.select(serviceAccountRoot.get("id"));
+    serviceAccounts.where(cb.isNotNull(serviceAccountRoot.get("serviceAccountClientLink")));
+    predicates.add(cb.not(root.get("userId").in(serviceAccounts)));
+
     if (excludeAdmin) {
       List<Predicate> excludeAdminsPredicates = new ArrayList<>();
       Subquery<String> subquery = criteriaQuery.subquery(String.class);

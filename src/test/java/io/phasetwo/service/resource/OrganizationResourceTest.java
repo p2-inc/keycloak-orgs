@@ -22,6 +22,7 @@ import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.hasProperty;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.oneOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -2664,6 +2665,55 @@ class OrganizationResourceTest extends AbstractOrganizationTest {
 
     deleteUser(keycloak, REALM, user1.getId());
     deleteUser(keycloak, REALM, user2.getId());
+  }
+
+  @Test
+  void testMembersCountAndListLeaveOutServiceAccounts() throws IOException {
+    OrganizationRepresentation org = createDefaultOrg();
+    String id = org.getId();
+
+    UserRepresentation user = createUser(keycloak, REALM, "janedoe");
+    assertThat(
+        putRequest("foo", id, "members", user.getId()).getStatusCode(),
+        is(Status.CREATED.getStatusCode()));
+
+    // a confidential client's service-account user, made a member of the org (as an API
+    // credential is)
+    String saClientId = "members-count-sa";
+    ClientRepresentation sa = new ClientRepresentation();
+    sa.setClientId(saClientId);
+    sa.setProtocol("openid-connect");
+    sa.setPublicClient(false);
+    sa.setServiceAccountsEnabled(true);
+    sa.setStandardFlowEnabled(false);
+    try (jakarta.ws.rs.core.Response created = keycloak.realm(REALM).clients().create(sa)) {
+      assertThat(created.getStatus(), is(Status.CREATED.getStatusCode()));
+    }
+    String saUuid = keycloak.realm(REALM).clients().findByClientId(saClientId).get(0).getId();
+    try {
+      String saUserId = keycloak.realm(REALM).clients().get(saUuid).getServiceAccountUser().getId();
+      assertThat(
+          putRequest("foo", id, "members", saUserId).getStatusCode(),
+          is(Status.CREATED.getStatusCode()));
+
+      for (String query : new String[] {"", "?excludeAdminAccounts=true"}) {
+        Response response = getRequest(id, "members" + query);
+        assertThat(response.statusCode(), is(Status.OK.getStatusCode()));
+        List<UserRepresentation> members =
+            objectMapper().readValue(response.getBody().asString(), new TypeReference<>() {});
+        assertThat(
+            members.stream().map(UserRepresentation::getId).toList(), not(hasItem(saUserId)));
+
+        response = getRequest(id, "members", "count" + query);
+        assertThat(response.statusCode(), is(Status.OK.getStatusCode()));
+        Long count = objectMapper().readValue(response.getBody().asString(), Long.class);
+        assertThat(count, is((long) members.size()));
+      }
+    } finally {
+      keycloak.realm(REALM).clients().get(saUuid).remove();
+      deleteOrganization(id);
+      deleteUser(keycloak, REALM, user.getId());
+    }
   }
 
   @Test
