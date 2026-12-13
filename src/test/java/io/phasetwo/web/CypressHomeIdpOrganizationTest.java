@@ -167,6 +167,22 @@ class CypressHomeIdpOrganizationTest extends AbstractCypressOrganizationTest {
   }
 
   @TestFactory
+  @DisplayName(
+      "Should redirect the user for every equivalent spelling of a domain stored in decomposed unicode form")
+  public List<DynamicContainer> domainStoredInDecomposedUnicodeForm()
+      throws IOException, InterruptedException, TimeoutException {
+    setupTestKeycloakInstance(false);
+    final var realm = findRealmByName("test-realm");
+    final var organization =
+        findOrganizationRepresentationByName(realm.toRepresentation(), "org-home");
+    // "u" followed by a combining diaeresis, not the single composed character.
+    organization.setDomains(List.of("phasetwo.io", "mu\u0308nchen.de"));
+    updateOrganizationByRepresentation(organization);
+    return runCypressTests(
+        "", "cypress/e2e/home-idp-organization/domain-stored-in-decomposed-unicode-form.cy.ts");
+  }
+
+  @TestFactory
   @DisplayName("Testcases when the bypassLoginPage is true")
   public List<DynamicContainer> bypassLoginEnabledTests()
       throws IOException, InterruptedException, TimeoutException {
