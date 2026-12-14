@@ -30,7 +30,6 @@ import jakarta.persistence.criteria.From;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
-import java.net.IDN;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -128,17 +127,14 @@ public class OrganizationAdapter implements OrganizationModel, JpaModel<ExtOrgan
     }
     var normalized = Domains.normalize(domainName);
     String search = normalized.orElseGet(() -> domainName.toLowerCase(Locale.ROOT));
-    boolean internationalized = normalized.filter(Domains::containsPunycodeLabel).isPresent();
     TypedQuery<DomainEntity> query =
         em.createNamedQuery(
-            internationalized ? "getDomainsByOrganization" : "getDomainByOrganizationAndDomainName",
+            normalized.isPresent()
+                ? "getDomainsByOrganizationAndNormalizedName"
+                : "getDomainByOrganizationAndDomainName",
             DomainEntity.class);
     query.setParameter("organization", org);
-    if (!internationalized) {
-      query.setParameter("search", search);
-      query.setParameter("unicodeSearch", normalized.map(IDN::toUnicode).orElse(search));
-      query.setParameter("rawSearch", domainName.toLowerCase(Locale.ROOT));
-    }
+    query.setParameter("search", search);
     List<DomainEntity> candidates = query.getResultList();
     return candidates.stream()
         .filter(domain -> domain.getDomain().equals(domainName))

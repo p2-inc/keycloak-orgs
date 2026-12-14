@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import dasniko.testcontainers.keycloak.KeycloakContainer;
 import io.phasetwo.client.openapi.model.OrganizationRepresentation;
 import io.phasetwo.service.KeycloakOrgsAdminAPI;
+import io.phasetwo.service.model.jpa.migration.NormalizeOrganizationDomains;
 import jakarta.ws.rs.core.Response.Status;
 import java.io.File;
 import java.io.IOException;
@@ -16,6 +17,9 @@ import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
+import liquibase.database.DatabaseFactory;
+import liquibase.database.jvm.JdbcConnection;
 import lombok.extern.jbosslog.JBossLog;
 import org.jboss.shrinkwrap.resolver.api.maven.Maven;
 import org.junit.jupiter.api.AfterAll;
@@ -298,6 +302,179 @@ abstract class AbstractDbCompatibilityTest {
           .then()
           .statusCode(Status.NO_CONTENT.getStatusCode());
     }
+  }
+
+  @Test
+  void backfillPreservesExistingDomainsAndVerification() throws Exception {
+    KeycloakOrgsAdminAPI orgsApi =
+        new KeycloakOrgsAdminAPI(keycloak.getAuthServerUrl(), REALM, adminClient);
+    OrganizationRepresentation created =
+        orgsApi.createOrganization(
+            new OrganizationRepresentation()
+                .name("domain-backfill-org")
+                .domains(List.of(DECOMPOSED_DOMAIN, "legacy_domain.example")));
+    String orgId = created.getId();
+    try {
+      try (var connection =
+              DriverManager.getConnection(db.getJdbcUrl(), db.getUsername(), db.getPassword());
+          var statement =
+              connection.prepareStatement(
+                  "UPDATE ORGANIZATION_DOMAIN SET NORMALIZED_DOMAIN = NULL, VERIFIED = ?"
+                      + " WHERE ORGANIZATION_ID = ?")) {
+        statement.setBoolean(1, true);
+        statement.setString(2, orgId);
+        assertThat(statement.executeUpdate(), is(2));
+      }
+
+      // Rows written by an older node must remain visible before they are backfilled.
+      assertDecomposedDomainLookup(orgId);
+
+      try (var connection =
+          DriverManager.getConnection(db.getJdbcUrl(), db.getUsername(), db.getPassword())) {
+        try (var insert =
+            connection.prepareStatement(
+                "INSERT INTO ORGANIZATION_DOMAIN (ID, DOMAIN, ORGANIZATION_ID, VERIFIED)"
+                    + " VALUES (?, ?, ?, ?)")) {
+          for (int i = 0; i < 501; i++) {
+            insert.setString(1, UUID.randomUUID().toString());
+            insert.setString(2, "batch-" + i + ".example");
+            insert.setString(3, orgId);
+            insert.setBoolean(4, false);
+            insert.addBatch();
+          }
+          assertThat(insert.executeBatch().length, is(501));
+        }
+        var database =
+            DatabaseFactory.getInstance()
+                .findCorrectDatabaseImplementation(new JdbcConnection(connection));
+        var backfill = new NormalizeOrganizationDomains();
+        backfill.execute(database);
+        backfill.execute(database);
+        try (var query =
+            connection.prepareStatement(
+                "SELECT DOMAIN, NORMALIZED_DOMAIN, VERIFIED FROM ORGANIZATION_DOMAIN"
+                    + " WHERE ORGANIZATION_ID = ?")) {
+          query.setString(1, orgId);
+          try (var rows = query.executeQuery()) {
+            int count = 0;
+            while (rows.next()) {
+              String domain = rows.getString(1);
+              if (domain.equals(DECOMPOSED_DOMAIN)) {
+                assertThat(rows.getString(2), is(PUNYCODE_DOMAIN));
+                assertThat(rows.getBoolean(3), is(true));
+              } else if (domain.equals("legacy_domain.example")) {
+                assertThat(rows.getString(2), is(""));
+                assertThat(rows.getBoolean(3), is(true));
+              } else {
+                assertThat(rows.getString(2), is(domain));
+                assertThat(rows.getBoolean(3), is(false));
+              }
+              count++;
+            }
+            assertThat(count, is(503));
+          }
+        }
+      }
+      assertDecomposedDomainLookup(orgId);
+    } finally {
+      given()
+          .baseUri(keycloak.getAuthServerUrl())
+          .basePath("realms/" + REALM + "/orgs")
+          .auth()
+          .oauth2(adminClient.tokenManager().getAccessTokenString())
+          .delete(orgId)
+          .then()
+          .statusCode(Status.NO_CONTENT.getStatusCode());
+    }
+  }
+
+  @Test
+  void existingDomainsAreBackfilledDuringUpgrade() throws Exception {
+    KeycloakOrgsAdminAPI orgsApi =
+        new KeycloakOrgsAdminAPI(keycloak.getAuthServerUrl(), REALM, adminClient);
+    OrganizationRepresentation created =
+        orgsApi.createOrganization(
+            new OrganizationRepresentation()
+                .name("domain-upgrade-org")
+                .domains(List.of(DECOMPOSED_DOMAIN)));
+    String orgId = created.getId();
+    try {
+      try (var connection =
+              DriverManager.getConnection(db.getJdbcUrl(), db.getUsername(), db.getPassword());
+          var statement =
+              connection.prepareStatement(
+                  "UPDATE ORGANIZATION_DOMAIN SET VERIFIED = ? WHERE ORGANIZATION_ID = ?")) {
+        statement.setBoolean(1, true);
+        statement.setString(2, orgId);
+        assertThat(statement.executeUpdate(), is(1));
+      }
+
+      stopKeycloak(keycloak);
+      keycloak = null;
+      try (var connection =
+              DriverManager.getConnection(db.getJdbcUrl(), db.getUsername(), db.getPassword());
+          var statement = connection.createStatement()) {
+        statement.executeUpdate("ALTER TABLE ORGANIZATION_DOMAIN DROP COLUMN NORMALIZED_DOMAIN");
+        assertThat(
+            statement.executeUpdate(
+                "DELETE FROM DATABASECHANGELOG_ORGANIZATI"
+                    + " WHERE ID IN ('add-normalized-organization-domain',"
+                    + " 'backfill-normalized-organization-domain',"
+                    + " 'index-normalized-organization-domain')"),
+            is(3));
+      }
+
+      keycloak = buildKeycloakContainer();
+      keycloak.start();
+      adminClient =
+          Keycloak.getInstance(
+              keycloak.getAuthServerUrl(),
+              REALM,
+              keycloak.getAdminUsername(),
+              keycloak.getAdminPassword(),
+              ADMIN_CLI);
+      try (var connection =
+              DriverManager.getConnection(db.getJdbcUrl(), db.getUsername(), db.getPassword());
+          var query =
+              connection.prepareStatement(
+                  "SELECT DOMAIN, NORMALIZED_DOMAIN, VERIFIED FROM ORGANIZATION_DOMAIN"
+                      + " WHERE ORGANIZATION_ID = ?")) {
+        query.setString(1, orgId);
+        try (var rows = query.executeQuery()) {
+          assertThat(rows.next(), is(true));
+          assertThat(rows.getString(1), is(DECOMPOSED_DOMAIN));
+          assertThat(rows.getString(2), is(PUNYCODE_DOMAIN));
+          assertThat(rows.getBoolean(3), is(true));
+          assertThat(rows.next(), is(false));
+        }
+      }
+      assertDecomposedDomainLookup(orgId);
+    } finally {
+      if (keycloak != null && keycloak.isRunning()) {
+        given()
+            .baseUri(keycloak.getAuthServerUrl())
+            .basePath("realms/" + REALM + "/orgs")
+            .auth()
+            .oauth2(adminClient.tokenManager().getAccessTokenString())
+            .delete(orgId)
+            .then()
+            .statusCode(Status.NO_CONTENT.getStatusCode());
+      }
+    }
+  }
+
+  private void assertDecomposedDomainLookup(String orgId) {
+    given()
+        .baseUri(keycloak.getAuthServerUrl())
+        .basePath("realms/" + REALM + "/orgs/" + orgId + "/domains")
+        .auth()
+        .oauth2(adminClient.tokenManager().getAccessTokenString())
+        .pathParam("domain", COMPOSED_DOMAIN)
+        .get("/{domain}")
+        .then()
+        .statusCode(Status.OK.getStatusCode())
+        .body("domain_name", is(DECOMPOSED_DOMAIN))
+        .body("verified", is(true));
   }
 
   static final String DECOMPOSED_DOMAIN = "münchen.de";

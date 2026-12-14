@@ -25,11 +25,9 @@ import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
-import java.net.IDN;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -119,18 +117,10 @@ public class JpaOrganizationProvider implements OrganizationProvider {
       return Stream.empty();
     }
 
-    // SQL lower() alone cannot find all canonically equivalent Unicode spellings.
-    boolean internationalized = Domains.containsPunycodeLabel(normalized.get());
-    String queryName =
-        internationalized
-            ? (verified ? "getVerifiedDomainsByRealm" : "getDomainsByRealm")
-            : (verified ? "getVerifiedDomainsByName" : "getDomainsByName");
-    TypedQuery<DomainEntity> query = em.createNamedQuery(queryName, DomainEntity.class);
-    if (!internationalized) {
-      query.setParameter("domain", normalized.get());
-      query.setParameter("unicodeDomain", IDN.toUnicode(normalized.get()));
-      query.setParameter("rawDomain", domain.toLowerCase(Locale.ROOT));
-    }
+    TypedQuery<DomainEntity> query =
+        em.createNamedQuery(
+            verified ? "getVerifiedDomainsByName" : "getDomainsByName", DomainEntity.class);
+    query.setParameter("domain", normalized.get());
     query.setParameter("realmId", realm.getId());
     if (verified) {
       query.setParameter("verified", verified);

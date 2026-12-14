@@ -53,10 +53,6 @@ public final class Domains {
     return normalizedFirst.isPresent() && normalizedFirst.equals(normalize(second));
   }
 
-  public static boolean containsPunycodeLabel(String normalizedDomain) {
-    return normalizedDomain.startsWith("xn--") || normalizedDomain.contains(".xn--");
-  }
-
   public static boolean supportsDomain(Set<String> orgDomains, String userEmailDomain) {
     Optional<String> normalizedUserDomain = normalize(userEmailDomain);
     if (normalizedUserDomain.isEmpty()) {
