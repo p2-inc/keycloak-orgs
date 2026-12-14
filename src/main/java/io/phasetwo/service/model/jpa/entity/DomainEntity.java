@@ -24,6 +24,13 @@ import jakarta.persistence.UniqueConstraint;
       query =
           "SELECT t FROM DomainEntity t WHERE (lower(t.domain) = :domain OR lower(t.domain) = :unicodeDomain OR lower(t.domain) = :rawDomain) AND t.verified = :verified AND t.organization.realmId = :realmId"),
   @NamedQuery(
+      name = "getDomainsByRealm",
+      query = "SELECT t FROM DomainEntity t WHERE t.organization.realmId = :realmId"),
+  @NamedQuery(
+      name = "getVerifiedDomainsByRealm",
+      query =
+          "SELECT t FROM DomainEntity t WHERE t.verified = :verified AND t.organization.realmId = :realmId"),
+  @NamedQuery(
       name = "getDomainsByOrganization",
       query = "SELECT t FROM DomainEntity t WHERE t.organization = :organization"),
   @NamedQuery(

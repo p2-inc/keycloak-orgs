@@ -119,12 +119,18 @@ public class JpaOrganizationProvider implements OrganizationProvider {
       return Stream.empty();
     }
 
-    TypedQuery<DomainEntity> query =
-        em.createNamedQuery(
-            verified ? "getVerifiedDomainsByName" : "getDomainsByName", DomainEntity.class);
-    query.setParameter("domain", normalized.get());
-    query.setParameter("unicodeDomain", IDN.toUnicode(normalized.get()));
-    query.setParameter("rawDomain", domain.toLowerCase(Locale.ROOT));
+    // SQL lower() alone cannot find all canonically equivalent Unicode spellings.
+    boolean internationalized = Domains.containsPunycodeLabel(normalized.get());
+    String queryName =
+        internationalized
+            ? (verified ? "getVerifiedDomainsByRealm" : "getDomainsByRealm")
+            : (verified ? "getVerifiedDomainsByName" : "getDomainsByName");
+    TypedQuery<DomainEntity> query = em.createNamedQuery(queryName, DomainEntity.class);
+    if (!internationalized) {
+      query.setParameter("domain", normalized.get());
+      query.setParameter("unicodeDomain", IDN.toUnicode(normalized.get()));
+      query.setParameter("rawDomain", domain.toLowerCase(Locale.ROOT));
+    }
     query.setParameter("realmId", realm.getId());
     if (verified) {
       query.setParameter("verified", verified);

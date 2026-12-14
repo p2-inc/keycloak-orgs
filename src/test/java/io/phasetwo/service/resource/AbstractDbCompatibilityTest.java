@@ -263,20 +263,30 @@ abstract class AbstractDbCompatibilityTest {
                 .domains(List.of(DECOMPOSED_DOMAIN)));
     String orgId = created.getId();
     try {
+      try (var connection =
+              DriverManager.getConnection(db.getJdbcUrl(), db.getUsername(), db.getPassword());
+          var statement =
+              connection.prepareStatement(
+                  "UPDATE ORGANIZATION_DOMAIN SET VERIFIED = ?"
+                      + " WHERE ORGANIZATION_ID = ? AND DOMAIN = ?")) {
+        statement.setBoolean(1, true);
+        statement.setString(2, orgId);
+        statement.setString(3, DECOMPOSED_DOMAIN);
+        assertThat(statement.executeUpdate(), is(1));
+      }
+
       for (String spelling : List.of(DECOMPOSED_DOMAIN, COMPOSED_DOMAIN, PUNYCODE_DOMAIN)) {
-        int status =
-            given()
-                .baseUri(keycloak.getAuthServerUrl())
-                .basePath("realms/" + REALM + "/orgs/" + orgId + "/domains")
-                .auth()
-                .oauth2(adminClient.tokenManager().getAccessTokenString())
-                .pathParam("domain", spelling)
-                .get("/{domain}")
-                .statusCode();
-        assertThat(
-            "lookup by " + describe(spelling) + " must find the stored domain",
-            status,
-            is(Status.OK.getStatusCode()));
+        given()
+            .baseUri(keycloak.getAuthServerUrl())
+            .basePath("realms/" + REALM + "/orgs/" + orgId + "/domains")
+            .auth()
+            .oauth2(adminClient.tokenManager().getAccessTokenString())
+            .pathParam("domain", spelling)
+            .get("/{domain}")
+            .then()
+            .statusCode(Status.OK.getStatusCode())
+            .body("domain_name", is(DECOMPOSED_DOMAIN))
+            .body("verified", is(true));
       }
     } finally {
       given()
@@ -293,12 +303,6 @@ abstract class AbstractDbCompatibilityTest {
   static final String DECOMPOSED_DOMAIN = "münchen.de";
   static final String COMPOSED_DOMAIN = "münchen.de";
   static final String PUNYCODE_DOMAIN = "xn--mnchen-3ya.de";
-
-  private static String describe(String domain) {
-    return domain.equals(DECOMPOSED_DOMAIN)
-        ? "the decomposed spelling"
-        : domain.equals(COMPOSED_DOMAIN) ? "the composed spelling" : "the punycode spelling";
-  }
 
   private KeycloakContainer buildKeycloakContainer() {
     KeycloakContainer kc =

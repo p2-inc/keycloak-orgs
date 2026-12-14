@@ -128,12 +128,17 @@ public class OrganizationAdapter implements OrganizationModel, JpaModel<ExtOrgan
     }
     var normalized = Domains.normalize(domainName);
     String search = normalized.orElseGet(() -> domainName.toLowerCase(Locale.ROOT));
+    boolean internationalized = normalized.filter(Domains::containsPunycodeLabel).isPresent();
     TypedQuery<DomainEntity> query =
-        em.createNamedQuery("getDomainByOrganizationAndDomainName", DomainEntity.class);
+        em.createNamedQuery(
+            internationalized ? "getDomainsByOrganization" : "getDomainByOrganizationAndDomainName",
+            DomainEntity.class);
     query.setParameter("organization", org);
-    query.setParameter("search", search);
-    query.setParameter("unicodeSearch", normalized.map(IDN::toUnicode).orElse(search));
-    query.setParameter("rawSearch", domainName.toLowerCase(Locale.ROOT));
+    if (!internationalized) {
+      query.setParameter("search", search);
+      query.setParameter("unicodeSearch", normalized.map(IDN::toUnicode).orElse(search));
+      query.setParameter("rawSearch", domainName.toLowerCase(Locale.ROOT));
+    }
     List<DomainEntity> candidates = query.getResultList();
     return candidates.stream()
         .filter(domain -> domain.getDomain().equals(domainName))
