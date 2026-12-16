@@ -43,6 +43,9 @@ describe('Organiationless IDP Linked user login', () => {
         cy.get('[data-testid="options"]')
             .contains('button', 'Sign out')
             .click()
+        // wait for the sign-out redirects to finish, so they cannot replace the next page mid-test
+        cy.location('pathname').should('contain', '/protocol/openid-connect/auth');
+        cy.get('#kc-login').should('be.visible');
 
         cy.clearCookies()
 

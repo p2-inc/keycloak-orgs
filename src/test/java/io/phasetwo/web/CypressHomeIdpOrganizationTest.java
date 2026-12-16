@@ -41,8 +41,12 @@ import org.junit.jupiter.api.DynamicContainer;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.keycloak.admin.client.resource.RealmResource;
+import org.keycloak.representations.idm.AuthenticatorConfigRepresentation;
+import org.keycloak.representations.idm.ClientRepresentation;
+import org.keycloak.representations.idm.CredentialRepresentation;
 import org.keycloak.representations.idm.IdentityProviderRepresentation;
 import org.keycloak.representations.idm.RealmRepresentation;
+import org.keycloak.representations.idm.UserRepresentation;
 import org.keycloak.representations.userprofile.config.UPAttribute;
 import org.keycloak.representations.userprofile.config.UPAttributePermissions;
 import org.testcontainers.Testcontainers;
@@ -421,6 +425,97 @@ class CypressHomeIdpOrganizationTest extends AbstractCypressOrganizationTest {
         runCypressTests(
             "", "cypress/e2e/home-idp-organization/idp-selector-authenticator-test.cy.ts");
     return cypressResult;
+  }
+
+  @TestFactory
+  @DisplayName(
+      "The UsernameNoteAuthenticator with setUserInContext=true selects the entered user, and a different user during re-authentication restarts the login")
+  public List<DynamicContainer> testUsernameNoteSetUserInContextAndUserSwitch()
+      throws IOException, InterruptedException, TimeoutException {
+    setupTestKeycloakInstance(
+        false, "/realms/kc-realm-with-home-idp-with-username-auth-note-flow.json");
+    final var realm = findRealmByName("test-realm");
+
+    final var usernameNoteExecution =
+        realm.flows().getExecutions("Copy of browser forms").stream()
+            .filter(
+                execution ->
+                    Objects.equals(execution.getProviderId(), "ext-auth-username-auth-note"))
+            .findFirst()
+            .orElseThrow();
+    final var config = new AuthenticatorConfigRepresentation();
+    config.setAlias("username-note-set-user-in-context");
+    config.setConfig(Map.of("setUserInContext", "true", "requireValidEmail", "false"));
+    realm.flows().newExecutionConfig(usernameNoteExecution.getId(), config).close();
+
+    final var secondUser = new UserRepresentation();
+    secondUser.setUsername("user-3");
+    secondUser.setEnabled(true);
+    secondUser.setEmail("user-3@example.com");
+    secondUser.setEmailVerified(true);
+    secondUser.setFirstName("User");
+    secondUser.setLastName("Three");
+    final var credential = new CredentialRepresentation();
+    credential.setType(CredentialRepresentation.PASSWORD);
+    credential.setValue("user-3");
+    credential.setTemporary(false);
+    secondUser.setCredentials(List.of(credential));
+    realm.users().create(secondUser).close();
+    assignEachUserAccountManagementRoles(realm.toRepresentation());
+
+    return runCypressTests(
+        "", "cypress/e2e/home-idp-organization/username-note-set-user-in-context.cy.ts");
+  }
+
+  @TestFactory
+  @DisplayName(
+      "Reauthenticating with home IdP discovery keeps the signed-in user when setUserInContext is on")
+  public List<DynamicContainer> testHomeIdpSetUserInContextReauthentication()
+      throws IOException, InterruptedException, TimeoutException {
+    setupTestKeycloakInstance(false);
+    return runCypressTests(
+        "",
+        "cypress/e2e/home-idp-organization/home-idp-set-user-in-context-reauthentication.cy.ts");
+  }
+
+  @TestFactory
+  @DisplayName("Opening an organization portal link signs in the organization admin")
+  public List<DynamicContainer> testPortalLink()
+      throws IOException, InterruptedException, TimeoutException {
+    setupTestKeycloakInstance(false);
+    final var wizardClient = new ClientRepresentation();
+    wizardClient.setClientId("idp-wizard");
+    wizardClient.setPublicClient(true);
+    wizardClient.setRedirectUris(List.of("*"));
+    findRealmByName("test-realm").clients().create(wizardClient).close();
+    return runCypressTests("", "cypress/e2e/home-idp-organization/portal-link.cy.ts");
+  }
+
+  @TestFactory
+  @DisplayName(
+      "Signing in through an IdP pending validation shows the validation result without creating a session")
+  public List<DynamicContainer> testIdpValidationPageDoesNotLogIn()
+      throws IOException, InterruptedException, TimeoutException {
+    setupTestKeycloakInstance(false);
+    final var realm = findRealmByName("test-realm");
+    final var thirdClientRealm = importRealm("/realms/external-idp.json", "third-external-idp");
+    final var thirdIdentityProvider =
+        createIdentityProviderIn(realm, "third-oidc", false, "third-external-idp");
+    updateRedirectUriInClientRealm(thirdClientRealm, thirdIdentityProvider);
+
+    final var organization =
+        findOrganizationRepresentationByName(realm.toRepresentation(), "org-home");
+    linkIdentityProviderToOrganization(realm.toRepresentation(), organization, "third-oidc");
+
+    final var linked = realm.identityProviders().get("third-oidc").toRepresentation();
+    linked.getConfig().put(ORG_VALIDATION_PENDING_CONFIG_KEY, "true");
+    realm.identityProviders().get("third-oidc").update(linked);
+
+    final var realmRepresentation = realm.toRepresentation();
+    realmRepresentation.getAttributes().put(ORG_CONFIG_VALIDATE_IDP_KEY, "true");
+    realm.update(realmRepresentation);
+
+    return runCypressTests("", "cypress/e2e/home-idp-organization/idp-validation-page.cy.ts");
   }
 
   private void modifyAuthenticatorConfig(
