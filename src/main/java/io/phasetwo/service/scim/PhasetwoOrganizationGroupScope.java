@@ -7,10 +7,10 @@ import org.keycloak.models.GroupModel;
 import org.keycloak.models.UserModel;
 
 /**
- * Group scope of a Phase Two organization SCIM endpoint. Phase Two organizations have no groups,
- * so the scope is empty. {@link PhasetwoOrganizationScimServerProvider} answers the organization
- * SCIM group endpoints with 501 Not Implemented before they reach this scope; it is here so that
- * any other caller sees no groups instead of failing.
+ * Keycloak group scope of a Phase Two organization SCIM endpoint. Phase Two organizations have no
+ * Keycloak groups, so the scope is empty. Their SCIM groups are organization roles, served by
+ * {@link PhasetwoOrganizationRoleGroups}; this scope only exists because keycloak-scim-server
+ * requires one, and any caller that reaches it sees no groups instead of failing.
  */
 final class PhasetwoOrganizationGroupScope implements GroupScope {
 

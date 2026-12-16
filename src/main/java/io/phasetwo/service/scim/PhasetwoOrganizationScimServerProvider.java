@@ -1,6 +1,5 @@
 package io.phasetwo.service.scim;
 
-import fi.metatavu.keycloak.scim.server.ScimErrors;
 import fi.metatavu.keycloak.scim.server.attributes.AttributeSelection;
 import fi.metatavu.keycloak.scim.server.config.ConfigurationError;
 import fi.metatavu.keycloak.scim.server.filter.ScimFilter;
@@ -42,13 +41,13 @@ public class PhasetwoOrganizationScimServerProvider implements OrganizationScimS
         return createScimContext(session, organizationId);
       }
 
-      // Phase Two organizations have no groups. Answer the organization group endpoints the way
-      // keycloak-scim-server did before it added organization groups, rather than with an empty
-      // group list that would let a client think it could create groups.
+      // Phase Two organizations have no Keycloak groups. Their SCIM groups are organization
+      // roles, so the group endpoints are answered from the roles instead of from upstream's
+      // group scope.
 
       @Override
       public Response createGroup(OrganizationScimContext scimContext, Group createRequest) {
-        return groupsNotImplemented();
+        return new PhasetwoOrganizationRoleGroups(scimContext).create(createRequest);
       }
 
       @Override
@@ -58,19 +57,20 @@ public class PhasetwoOrganizationScimServerProvider implements OrganizationScimS
           int firstResult,
           int maxResults,
           AttributeSelection attributeSelection) {
-        return groupsNotImplemented();
+        return new PhasetwoOrganizationRoleGroups(scimContext)
+            .list(filter, firstResult, maxResults, attributeSelection);
       }
 
       @Override
       public Response findGroup(
           OrganizationScimContext scimContext, String id, AttributeSelection attributeSelection) {
-        return groupsNotImplemented();
+        return new PhasetwoOrganizationRoleGroups(scimContext).find(id, attributeSelection);
       }
 
       @Override
       public Response updateGroup(
           OrganizationScimContext scimContext, String id, Group updateRequest) {
-        return groupsNotImplemented();
+        return new PhasetwoOrganizationRoleGroups(scimContext).update(id, updateRequest);
       }
 
       @Override
@@ -79,23 +79,15 @@ public class PhasetwoOrganizationScimServerProvider implements OrganizationScimS
           String groupId,
           PatchRequest patchRequest,
           AttributeSelection attributeSelection) {
-        return groupsNotImplemented();
+        return new PhasetwoOrganizationRoleGroups(scimContext)
+            .patch(groupId, patchRequest, attributeSelection);
       }
 
       @Override
       public Response deleteGroup(OrganizationScimContext scimContext, String id) {
-        return groupsNotImplemented();
+        return new PhasetwoOrganizationRoleGroups(scimContext).delete(id);
       }
     };
-  }
-
-  private static Response groupsNotImplemented() {
-    // A SCIM error body, not a bare status: Keycloak's security headers filter rejects a response
-    // without a media type and turns it into a 500.
-    return ScimErrors.error(
-        Response.Status.NOT_IMPLEMENTED,
-        null,
-        "Groups are not supported on Phase Two organization SCIM endpoints");
   }
 
   public static final String PHASETWO_ORGANIZATION_SESSION_ATTRIBUTE = "ext-phasetwo-organization";

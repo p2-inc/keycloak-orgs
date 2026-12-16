@@ -83,7 +83,15 @@ public class PhasetwoOrganizationScimContext extends OrganizationScimContext {
         .collect(Collectors.toSet());
   }
 
-  /** Phase Two organizations have no groups. See {@link PhasetwoOrganizationGroupScope}. */
+  public OrganizationModel getOrganization() {
+    return organization;
+  }
+
+  /**
+   * Phase Two organizations have no Keycloak groups. Their SCIM groups are organization roles,
+   * which {@link PhasetwoOrganizationScimServerProvider} serves itself through {@link
+   * PhasetwoOrganizationRoleGroups}, so upstream's group code never uses this scope.
+   */
   @Override
   public GroupScope getGroupScope() {
     return PhasetwoOrganizationGroupScope.INSTANCE;
