@@ -5,6 +5,7 @@ import jakarta.ws.rs.core.MultivaluedMap;
 import jakarta.ws.rs.core.Response;
 import org.jboss.logging.Logger;
 import org.keycloak.WebAuthnConstants;
+import io.phasetwo.service.auth.AuthenticationUsers;
 import org.keycloak.authentication.AuthenticationFlowContext;
 import org.keycloak.authentication.AuthenticationFlowError;
 import org.keycloak.authentication.FlowStatus;
@@ -164,10 +165,6 @@ final class HomeIdpDiscoveryAuthenticator extends AbstractUsernameFormAuthentica
     private String setUserInContext(AuthenticationFlowContext context,
         HomeIdpAuthenticationFlowContext homeIdpAuthenticationFlowContext,
         String username) {
-      if (homeIdpAuthenticationFlowContext.config().isSetUserInContext()) {
-        context.clearUser();
-      }
-
       username = trimToNull(username);
 
         if (username == null) {
@@ -182,9 +179,8 @@ final class HomeIdpDiscoveryAuthenticator extends AbstractUsernameFormAuthentica
         try {
           UserModel user = KeycloakModelUtils.findUserByNameOrEmail(context.getSession(), context.getRealm(),
               username);
-          if (user != null) {
-            LOG.tracef("Setting user '%s' in context", user.getId());
-            context.setUser(user);
+          if (!AuthenticationUsers.selectUser(context, user, username)) {
+            return null;
           }
         } catch (ModelDuplicateException ex) {
           LOG.warnf(ex, "Could not uniquely identify the user. Multiple users with name or email '%s' found.",

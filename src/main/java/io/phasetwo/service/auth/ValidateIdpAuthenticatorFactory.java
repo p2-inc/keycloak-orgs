@@ -40,6 +40,8 @@ public class ValidateIdpAuthenticatorFactory extends BaseAuthenticatorFactory
   @Override
   public void action(AuthenticationFlowContext context) {
     log.debug("ValidateIdpAuthenticatorFactory.action");
+    // The validation page is terminal: the login never completes from here.
+    context.cancelLogin();
   }
 
   private void validateIdp(AuthenticationFlowContext context) {
@@ -70,9 +72,8 @@ public class ValidateIdpAuthenticatorFactory extends BaseAuthenticatorFactory
     String email = Optional.ofNullable(brokerContext.getEmail()).orElse("");
     String message = String.format("You logged in as %s %s %s.", firstName, lastName, email);
 
-    // log the user out
-    context.clearUser();
-
+    // Show the result without completing the login. The user is not cleared: since Keycloak
+    // 26.8.3 clearUser() restarts the flow, which would discard the brokered context.
     context.challenge(context.form().setInfo(message).createForm(IDP_VALIATION_FORM));
   }
 
