@@ -1,6 +1,8 @@
 package io.phasetwo.service.scim;
 
-import static org.keycloak.provider.ProviderConfigProperty.*;
+import static org.keycloak.provider.ProviderConfigProperty.BOOLEAN_TYPE;
+import static org.keycloak.provider.ProviderConfigProperty.LIST_TYPE;
+import static org.keycloak.provider.ProviderConfigProperty.STRING_TYPE;
 
 import fi.metatavu.keycloak.scim.server.config.ScimConfig.AuthenticationMode;
 import fi.metatavu.keycloak.scim.server.organization.OrganizationScimConfig;
@@ -63,6 +65,18 @@ public final class ComponentScimConfig implements OrganizationScimConfig {
               SCIM_EMAIL_AS_USERNAME,
               "Use Email as Username",
               "Forces server to use email as username instead of actual username. When this setting is enabled username will be unaffected by any update operations.",
+              BOOLEAN_TYPE,
+              "false"),
+          new ProviderConfigProperty(
+              SCIM_MANAGE_ALL_USERS,
+              "Manage All Users",
+              "Exposes every member of the organization through SCIM, not only users created through SCIM. Such users can then also be deleted through SCIM.",
+              BOOLEAN_TYPE,
+              "false"),
+          new ProviderConfigProperty(
+              SCIM_ADOPT_FEDERATED_USERS,
+              "Adopt Federated Users",
+              "When a SCIM create clashes with an organization member who was created by logging in through one of the organization's identity providers, adopt that user instead of failing with 409.",
               BOOLEAN_TYPE,
               "false"),
           new ProviderConfigProperty(
@@ -170,6 +184,24 @@ public final class ComponentScimConfig implements OrganizationScimConfig {
 
   public void setEmailAsUsername(boolean emailAsUsername) {
     model.put(SCIM_EMAIL_AS_USERNAME, emailAsUsername);
+  }
+
+  @Override
+  public boolean getManageAllUsers() {
+    return model.get(SCIM_MANAGE_ALL_USERS, false);
+  }
+
+  public void setManageAllUsers(boolean manageAllUsers) {
+    model.put(SCIM_MANAGE_ALL_USERS, manageAllUsers);
+  }
+
+  @Override
+  public boolean getAdoptFederatedUsers() {
+    return model.get(SCIM_ADOPT_FEDERATED_USERS, false);
+  }
+
+  public void setAdoptFederatedUsers(boolean adoptFederatedUsers) {
+    model.put(SCIM_ADOPT_FEDERATED_USERS, adoptFederatedUsers);
   }
 
   @Override

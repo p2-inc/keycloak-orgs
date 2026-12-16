@@ -17,6 +17,12 @@ public class OrganizationScimRepresentation {
   @JsonProperty("link_idp")
   private Boolean linkIdp;
 
+  @JsonProperty("manage_all_users")
+  private Boolean manageAllUsers;
+
+  @JsonProperty("adopt_federated_users")
+  private Boolean adoptFederatedUsers;
+
   @JsonProperty("auth")
   private OrganizationScimAuth auth;
 }

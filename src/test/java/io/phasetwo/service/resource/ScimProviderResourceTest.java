@@ -9,7 +9,12 @@ import static org.hamcrest.Matchers.startsWith;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import io.phasetwo.service.AbstractOrganizationTest;
-import io.phasetwo.service.representation.*;
+import io.phasetwo.service.representation.BasicAuthScimAuth;
+import io.phasetwo.service.representation.JwtScimAuth;
+import io.phasetwo.service.representation.KeycloakScimAuth;
+import io.phasetwo.service.representation.OrganizationScimRepresentation;
+import io.phasetwo.service.representation.OrganizationsConfig;
+import io.phasetwo.service.representation.SharedSecretScimAuth;
 import io.restassured.response.Response;
 import jakarta.ws.rs.core.Response.Status;
 import java.io.IOException;
@@ -52,6 +57,8 @@ class ScimProviderResourceTest extends AbstractOrganizationTest {
     rep.setEnabled(true);
     rep.setEmailAsUsername(false);
     rep.setLinkIdp(true);
+    rep.setManageAllUsers(true);
+    rep.setAdoptFederatedUsers(true);
     JwtScimAuth jwtAuth = new JwtScimAuth();
     jwtAuth.setIssuer("https://issuer.example.com");
     jwtAuth.setAudience("my-audience");
@@ -71,6 +78,8 @@ class ScimProviderResourceTest extends AbstractOrganizationTest {
     assertThat(result.getEnabled(), is(true));
     assertThat(result.getEmailAsUsername(), is(false));
     assertThat(result.getLinkIdp(), is(true));
+    assertThat(result.getManageAllUsers(), is(true));
+    assertThat(result.getAdoptFederatedUsers(), is(true));
     assertThat(result.getAuth(), is(notNullValue()));
     assertThat(result.getAuth() instanceof JwtScimAuth, is(true));
 
@@ -117,6 +126,8 @@ class ScimProviderResourceTest extends AbstractOrganizationTest {
         objectMapper()
             .readValue(response.getBody().asString(), OrganizationScimRepresentation.class);
     assertThat(result.getEmailAsUsername(), is(true));
+    assertThat(result.getManageAllUsers(), is(false));
+    assertThat(result.getAdoptFederatedUsers(), is(false));
     assertThat(result.getAuth() instanceof BasicAuthScimAuth, is(true));
 
     BasicAuthScimAuth resultAuth = (BasicAuthScimAuth) result.getAuth();
