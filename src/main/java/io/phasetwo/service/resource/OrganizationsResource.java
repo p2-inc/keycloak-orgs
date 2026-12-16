@@ -268,6 +268,8 @@ public class OrganizationsResource extends OrganizationAdminResource {
       throw new NotAuthorizedException("Insufficient permission to create organization.");
     }
 
+    rejectDomainsHeldByOtherOrganizations(body.getDomains(), null);
+
     OrganizationModel org;
     if (body.getId() != null && !body.getId().isEmpty()) {
       org =
