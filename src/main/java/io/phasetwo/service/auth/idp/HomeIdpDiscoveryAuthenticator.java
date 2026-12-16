@@ -54,6 +54,11 @@ final class HomeIdpDiscoveryAuthenticator extends AbstractUsernameFormAuthentica
             String usernameHint = usernameHint(authenticationFlowContext, context);
             if (usernameHint != null) {
                 String username = setUserInContext(authenticationFlowContext, context, usernameHint);
+                if (username == null) {
+                    // the hinted user conflicts with the selected user: the flow was reset or a
+                    // challenge was sent, which must not be overwritten below
+                    return;
+                }
                 final List<IdentityProviderModel> homeIdps = context.discoverer(discovererConfig).discoverForUser(authenticationFlowContext, username);
                 if (!homeIdps.isEmpty()) {
                     context.rememberMe().remember(username);
