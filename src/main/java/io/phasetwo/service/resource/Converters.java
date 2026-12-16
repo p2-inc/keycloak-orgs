@@ -6,7 +6,15 @@ import io.phasetwo.service.model.InvitationModel;
 import io.phasetwo.service.model.OrganizationModel;
 import io.phasetwo.service.model.OrganizationRoleModel;
 import io.phasetwo.service.model.jpa.entity.InvitationEntity;
-import io.phasetwo.service.representation.*;
+import io.phasetwo.service.representation.BasicAuthScimAuth;
+import io.phasetwo.service.representation.Invitation;
+import io.phasetwo.service.representation.JwtScimAuth;
+import io.phasetwo.service.representation.KeycloakScimAuth;
+import io.phasetwo.service.representation.Organization;
+import io.phasetwo.service.representation.OrganizationRole;
+import io.phasetwo.service.representation.OrganizationScimAuth;
+import io.phasetwo.service.representation.OrganizationScimRepresentation;
+import io.phasetwo.service.representation.SharedSecretScimAuth;
 import io.phasetwo.service.scim.ComponentScimConfig;
 import io.phasetwo.service.util.Argon2idEncoder;
 import java.util.List;
@@ -86,6 +94,8 @@ public class Converters {
     rep.setEnabled(config.isEnabled());
     rep.setEmailAsUsername(config.getEmailAsUsername());
     rep.setLinkIdp(config.getLinkIdp());
+    rep.setManageAllUsers(config.getManageAllUsers());
+    rep.setAdoptFederatedUsers(config.getAdoptFederatedUsers());
 
     var mode = config.getAuthenticationMode();
     if (mode != null) {
@@ -132,6 +142,13 @@ public class Converters {
     }
     if (rep.getLinkIdp() != null) {
       model.put(ComponentScimConfig.SCIM_LINK_IDP, rep.getLinkIdp().toString());
+    }
+    if (rep.getManageAllUsers() != null) {
+      model.put(ComponentScimConfig.SCIM_MANAGE_ALL_USERS, rep.getManageAllUsers().toString());
+    }
+    if (rep.getAdoptFederatedUsers() != null) {
+      model.put(
+          ComponentScimConfig.SCIM_ADOPT_FEDERATED_USERS, rep.getAdoptFederatedUsers().toString());
     }
 
     OrganizationScimAuth auth = rep.getAuth();

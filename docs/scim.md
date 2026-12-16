@@ -108,6 +108,8 @@ incoming requests and how provisioned users are mapped:
 | **Enabled** | Switch | Whether the SCIM endpoint accepts traffic for this organization. |
 | **Email as username** | Switch | Force the provisioned user's `username` to mirror their `email`. When on, the username is not changed by subsequent SCIM update operations. |
 | **Link to organization IdP** | Switch | Federate the provisioned user with the organization's configured IdP, so they can sign in via SSO once provisioned. |
+| **Manage all users** | Switch | Expose every member of the organization through SCIM, not only users created through SCIM. Those members can then also be deleted through SCIM. Off by default. |
+| **Adopt federated users** | Switch | When a SCIM create clashes with an existing member who was created by logging in through one of the organization's IdPs, and that IdP link identifies the requested user, take over that user instead of returning **409**. Off by default. |
 | **Authentication type** | Select | One of `KEYCLOAK`, `EXTERNAL_JWT`, `EXTERNAL_SECRET`, `EXTERNAL_BASIC`. See [Authentication modes](#authentication-modes). |
 
 Fields beyond the auth-type dropdown depend on the chosen mode (JWT
@@ -144,6 +146,8 @@ The request and response bodies are an `OrganizationScimRepresentation`:
   "enabled": true,
   "email_as_username": false,
   "link_idp": true,
+  "manage_all_users": false,
+  "adopt_federated_users": false,
   "auth": {
     "type": "EXTERNAL_BASIC",
     "username": "okta",
