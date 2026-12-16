@@ -13,6 +13,7 @@ import io.phasetwo.service.AbstractOrganizationTest;
 import io.phasetwo.service.representation.OrganizationScimRepresentation;
 import io.phasetwo.service.representation.OrganizationsConfig;
 import io.phasetwo.service.representation.SharedSecretScimAuth;
+import io.phasetwo.service.scim.PhasetwoOrganizationScimServerProviderFactory;
 import io.restassured.response.Response;
 import io.restassured.specification.RequestSpecification;
 import jakarta.ws.rs.core.Response.Status;
@@ -114,6 +115,24 @@ class ScimOrganizationEndpointTest extends AbstractOrganizationTest {
 
     configureScim(org.getId(), true);
     assertThat(scim(org.getId()).get("Users").jsonPath().getList("Resources.id"), hasItem(bobId));
+  }
+
+  @Test
+  void testPhaseTwoProviderIsRegisteredBesideTheKeycloakOrganizationsProvider() {
+    // Both providers must survive under their own ids. They used to share "default", and the
+    // organization endpoints then depended on which jar Keycloak loaded last.
+    Response serverInfo =
+        given()
+            .baseUri(getAuthUrl())
+            .auth()
+            .oauth2(keycloak.tokenManager().getAccessTokenString())
+            .get("admin/serverinfo");
+    assertThat(serverInfo.getStatusCode(), is(200));
+    Map<String, Object> providers =
+        serverInfo.jsonPath().getMap("providers.organizationScimServerProvider.providers");
+    assertThat(
+        providers.keySet(), hasItem(PhasetwoOrganizationScimServerProviderFactory.PROVIDER_ID));
+    assertThat(providers.keySet(), hasItem("default"));
   }
 
   private void configureScim(String orgId, boolean manageAllUsers) throws JsonProcessingException {
