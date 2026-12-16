@@ -405,6 +405,21 @@ class CypressHomeIdpOrganizationTest extends AbstractCypressOrganizationTest {
   }
 
   @TestFactory
+  @DisplayName(
+      "Step-up with a login_hint for a different user when the login page is bypassed and setUserInContext is on")
+  public List<DynamicContainer> testHomeIdpBypassLoginStepUpWithDifferentLoginHint()
+      throws IOException, InterruptedException, TimeoutException {
+    setupTestKeycloakInstance(
+        false,
+        "/realms/kc-realm-with-home-idp-bypass-login-set-user-in-context-and-preregistered-users.json");
+    final var cypressResult =
+        runCypressTests(
+            "",
+            "cypress/e2e/home-idp-organization/home-idp-bypass-login-step-up-different-login-hint-test.cy.ts");
+    return cypressResult;
+  }
+
+  @TestFactory
   @DisplayName("Basic tests for the IdpSelectorAuthenticator Authenticator")
   public List<DynamicContainer> testIdpSelectorAuthenticator()
       throws IOException, InterruptedException, TimeoutException {
