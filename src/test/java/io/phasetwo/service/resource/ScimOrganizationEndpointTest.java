@@ -116,6 +116,27 @@ class ScimOrganizationEndpointTest extends AbstractOrganizationTest {
     assertThat(scim(org.getId()).get("Users").jsonPath().getList("Resources.id"), hasItem(bobId));
   }
 
+  @Test
+  void testGroupEndpointsAreNotImplemented() throws IOException {
+    OrganizationRepresentation org = createDefaultOrg();
+    configureScim(org.getId(), false);
+
+    assertThat(scim(org.getId()).get("Groups").getStatusCode(), is(501));
+    assertThat(scim(org.getId()).get("Groups/does-not-exist").getStatusCode(), is(501));
+    assertThat(
+        scim(org.getId())
+            .body(
+                Map.of(
+                    "schemas",
+                    List.of("urn:ietf:params:scim:schemas:core:2.0:Group"),
+                    "displayName",
+                    "Engineering"))
+            .post("Groups")
+            .getStatusCode(),
+        is(501));
+    assertThat(scim(org.getId()).delete("Groups/does-not-exist").getStatusCode(), is(501));
+  }
+
   private void configureScim(String orgId, boolean manageAllUsers) throws JsonProcessingException {
     OrganizationScimRepresentation rep = new OrganizationScimRepresentation();
     rep.setEnabled(true);
