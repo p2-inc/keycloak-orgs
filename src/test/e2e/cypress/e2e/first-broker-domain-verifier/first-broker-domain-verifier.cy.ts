@@ -4,8 +4,8 @@
  *
  * Setup (CypressFirstBrokerDomainVerifierTest.java):
  *   - test-realm, org "acme" owns domain phasetwo.io
- *   - external-idp realm is the upstream OIDC IdP: test@phasetwo.io (in-domain) and
- *     test@auth.it (out-of-domain), both test123
+ *   - external-idp realm is the upstream OIDC IdP: test@phasetwo.io (in-domain),
+ *     test@auth.it (out-of-domain), and mixed-case@PhaseTwo.io; all use test123
  *   - org-idp links external-idp to acme, syncMode=FORCE, realm default "first broker login"
  *     flow (ext-auth-org-domain-fbl-verifier auto-wired in), Review Profile forced on
  *
@@ -61,16 +61,17 @@ const usersWithEmail = (email: string) =>
       })
   );
 
-// Log in at the upstream IdP, then (because Review Profile is forced on) land on the
-// "Update Account Information" page. Optionally overwrite the email before submitting.
-const brokerLogin = (upstreamUser: string, reviewEmail?: string) => {
+const authenticateUpstream = (upstreamUser: string) => {
   cy.visit(loginViaOrgIdp);
-  // redirected to the external-idp login page
   cy.url().should("include", "external-idp");
   cy.get("#username").type(upstreamUser);
   cy.get("#password").type("test123");
   cy.get("#kc-login").click();
-  // Review Profile ("Update Account Information") page — #email is present here
+};
+
+// Review Profile is forced on for the existing cases, so edits can be tested.
+const brokerLogin = (upstreamUser: string, reviewEmail?: string) => {
+  authenticateUpstream(upstreamUser);
   cy.get("#email", { timeout: 10000 }).should("exist");
   if (reviewEmail !== undefined) {
     cy.get("#email").clear().type(reviewEmail);
@@ -106,5 +107,51 @@ describe("org IdP first-broker domain verification (GHSA-gvcc-4vw2-6wvr)", () =>
 
     // the account was created in the target realm
     usersWithEmail("test@phasetwo.io").should("have.length", 1);
+  });
+
+  it("allows an upstream mixed-case email domain to create the account", () => {
+    cy.request({
+      method: "POST",
+      url: authBase + "realms/external-idp/protocol/openid-connect/token",
+      form: true,
+      body: {
+        grant_type: "password",
+        client_id: "test-realm-client",
+        client_secret: "secret-123",
+        username: "mixed-case-user",
+        password: "test123",
+        scope: "openid",
+      },
+    }).then((res) => {
+      const payload = JSON.parse(
+        Cypress.Buffer.from(res.body.id_token.split(".")[1], "base64").toString()
+      );
+      expect(payload.email).to.eq("mixed-case@PhaseTwo.io");
+    });
+
+    // Review Profile lowercases the email on submit; skip it to test the brokered claim itself.
+    adminToken().then((token) => {
+      const base = authBase + "admin/realms/test-realm/authentication";
+      const headers = { Authorization: `Bearer ${token}` };
+      cy.request({
+        url: `${base}/flows/first%20broker%20login/executions`,
+        headers,
+      }).then((res) => {
+        const review = res.body.find(
+          (execution: { providerId: string }) =>
+            execution.providerId === "idp-review-profile"
+        );
+        expect(review.authenticationConfig).to.be.a("string");
+        const configUrl = `${base}/config/${review.authenticationConfig}`;
+        cy.request({ url: configUrl, headers }).then((config) => {
+          config.body.config["update.profile.on.first.login"] = "off";
+          cy.request({ method: "PUT", url: configUrl, headers, body: config.body });
+        });
+      });
+    });
+
+    authenticateUpstream("mixed-case-user");
+    cy.url().should("include", "/realms/test-realm/account");
+    usersWithEmail("mixed-case@phasetwo.io").should("have.length", 1);
   });
 });

@@ -1,5 +1,6 @@
 package io.phasetwo.web;
 
+import static io.phasetwo.service.Helpers.loadJson;
 import static io.phasetwo.service.Helpers.toJsonString;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -19,8 +20,10 @@ import org.junit.jupiter.api.DynamicContainer;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.keycloak.representations.idm.AuthenticationExecutionInfoRepresentation;
+import org.keycloak.representations.idm.CredentialRepresentation;
 import org.keycloak.representations.idm.IdentityProviderRepresentation;
 import org.keycloak.representations.idm.RealmRepresentation;
+import org.keycloak.representations.idm.UserRepresentation;
 import org.testcontainers.Testcontainers;
 
 /**
@@ -31,14 +34,13 @@ import org.testcontainers.Testcontainers;
  *
  * <ul>
  *   <li>{@code test-realm} with a public client; org {@code acme} owns domain {@code phasetwo.io}
- *   <li>{@code external-idp} realm acting as the upstream OIDC IdP with two users:
- *       {@code test@phasetwo.io} (in-domain) and {@code test@auth.it} (out-of-domain), both
- *       {@code test123}
+ *   <li>{@code external-idp} realm acting as the upstream OIDC IdP with in-domain, out-of-domain,
+ *       and mixed-case email users, all using {@code test123}
  *   <li>{@code org-idp} in test-realm links to external-idp, {@code syncMode=FORCE}, using the realm
  *       default {@code first broker login} flow (into which {@code ext-auth-org-domain-fbl-verifier}
  *       is auto-wired on realm create)
- *   <li>the {@code idp-review-profile} step is forced on so the email field is editable, to exercise
- *       the "edit the email on the Review Profile page" variant
+ *   <li>the {@code idp-review-profile} step is forced on for the first three cases, then disabled
+ *       for the mixed-case case so the brokered email reaches the verifier unchanged
  * </ul>
  *
  * <p>Scenarios (in {@code first-broker-domain-verifier.cy.ts}):
@@ -47,6 +49,7 @@ import org.testcontainers.Testcontainers;
  *   <li>IdP supplies an out-of-domain email → first broker login blocked, no account created
  *   <li>member edits the email to an out-of-domain address on Review Profile → blocked, no account
  *   <li>in-domain email (control) → first broker login succeeds, account created
+ *   <li>mixed-case upstream email → first broker login succeeds, account created
  * </ol>
  */
 @EnabledIfSystemProperty(named = "include.cypress", matches = "true")
@@ -79,7 +82,11 @@ class CypressFirstBrokerDomainVerifierTest extends AbstractCypressOrganizationTe
     // test realm (public client) + upstream IdP realm
     RealmRepresentation testRealm =
         importRealm("/realms/kc-realm-account-hint-post-broker.json", null);
-    RealmRepresentation externalIdpRealm = importRealm("/realms/external-idp.json", null);
+    RealmRepresentation externalIdpRealm =
+        loadJson(
+            getClass().getResourceAsStream("/realms/external-idp.json"), RealmRepresentation.class);
+    configureUpstreamEmails(externalIdpRealm);
+    importRealm(externalIdpRealm, keycloak);
 
     // IdP in test-realm -> external-idp, using the realm default "first broker login" flow
     IdentityProviderRepresentation idp = buildIdpRepresentation(IDP_ALIAS, "external-idp");
@@ -97,6 +104,42 @@ class CypressFirstBrokerDomainVerifierTest extends AbstractCypressOrganizationTe
 
     // force the Review Profile page so the email field is editable (variant 2)
     forceReviewProfile(testRealm);
+  }
+
+  private void configureUpstreamEmails(RealmRepresentation realm) {
+    // Keycloak lowercases stored emails, so use an attribute for the upstream email claim.
+    var client =
+        realm.getClients().stream()
+            .filter(c -> "test-realm-client".equals(c.getClientId()))
+            .findFirst()
+            .orElseThrow();
+    // The default email scope would overwrite this mapper's claim with the stored email.
+    client.setDefaultClientScopes(List.of("web-origins", "acr", "roles", "profile", "basic"));
+    var emailMapper =
+        client.getProtocolMappers().stream()
+            .filter(mapper -> "email".equals(mapper.getName()))
+            .findFirst()
+            .orElseThrow();
+    emailMapper.setProtocolMapper("oidc-usermodel-attribute-mapper");
+    emailMapper.getConfig().put("user.attribute", "brokeredEmail");
+
+    realm
+        .getUsers()
+        .forEach(user -> user.setAttributes(Map.of("brokeredEmail", List.of(user.getEmail()))));
+    var password = new CredentialRepresentation();
+    password.setType(CredentialRepresentation.PASSWORD);
+    password.setValue("test123");
+    password.setTemporary(false);
+    var mixedCaseUser = new UserRepresentation();
+    mixedCaseUser.setUsername("mixed-case-user");
+    mixedCaseUser.setEmail("mixed-case@phasetwo.io");
+    mixedCaseUser.setEnabled(true);
+    mixedCaseUser.setEmailVerified(true);
+    mixedCaseUser.setFirstName("Mixed");
+    mixedCaseUser.setLastName("Case");
+    mixedCaseUser.setAttributes(Map.of("brokeredEmail", List.of("mixed-case@PhaseTwo.io")));
+    mixedCaseUser.setCredentials(List.of(password));
+    realm.getUsers().add(mixedCaseUser);
   }
 
   private IdentityProviderRepresentation buildIdpRepresentation(
