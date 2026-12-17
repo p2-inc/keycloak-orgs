@@ -2,6 +2,7 @@ package io.phasetwo.service.scim;
 
 import static fi.metatavu.keycloak.scim.server.users.UsersController.getEmailDomain;
 
+import fi.metatavu.keycloak.scim.server.groups.GroupScope;
 import fi.metatavu.keycloak.scim.server.organization.OrganizationScimConfig;
 import fi.metatavu.keycloak.scim.server.organization.OrganizationScimContext;
 import io.phasetwo.service.model.OrganizationModel;
@@ -80,6 +81,20 @@ public class PhasetwoOrganizationScimContext extends OrganizationScimContext {
         .getIdentityProvidersStream()
         .map(IdentityProviderModel::getAlias)
         .collect(Collectors.toSet());
+  }
+
+  public OrganizationModel getOrganization() {
+    return organization;
+  }
+
+  /**
+   * Phase Two organizations have no Keycloak groups. Their SCIM groups are organization roles,
+   * which {@link PhasetwoOrganizationScimServerProvider} serves itself through {@link
+   * PhasetwoOrganizationRoleGroups}, so upstream's group code never uses this scope.
+   */
+  @Override
+  public GroupScope getGroupScope() {
+    return PhasetwoOrganizationGroupScope.INSTANCE;
   }
 
   @Override

@@ -17,6 +17,7 @@
   * [Organization SCIM API](#organization-scim-api)
 * [Authentication modes](#authentication-modes)
 * [SCIM endpoint](#scim-endpoint)
+  * [Groups are organization roles](#groups-are-organization-roles)
 
 ## Overview
 
@@ -241,3 +242,31 @@ It implements the standard SCIM 2.0 resource endpoints
 `/Groups`) for the organization's member graph. Configure the upstream
 IdP's SCIM provisioning to point at this URL using the authentication
 mode selected above.
+
+### Groups are organization roles
+
+Phase Two organizations have no groups. The `/Groups` endpoint
+provisions the organization's roles instead:
+
+| SCIM group | Organization role |
+| --- | --- |
+| `id` | Role ID |
+| `displayName` | Role name |
+| `members` | Users granted the role |
+
+* Creating a group creates a role. Renaming a group renames the role,
+  and deleting a group deletes it.
+* Adding and removing members grants and revokes the role.
+* Only members that SCIM manages can be added to a group, and only
+  they are listed in it. A member is managed by SCIM if it was created
+  through SCIM, or if **Manage all users** is on. Adding anyone else
+  fails the request with **400**.
+* The default organization roles (`view-organization`,
+  `manage-organization`, `manage-members` and the other built-in roles)
+  control who can administer the organization, so SCIM does not expose
+  them. They are not listed, and a group with one of their names
+  cannot be created.
+* As with the rest of the SCIM server, the only supported group filter
+  is `displayName eq`. Group `externalId` is not stored.
+* Renaming a group changes the role name in tokens and in the
+  organization API, which use the name to refer to the role.

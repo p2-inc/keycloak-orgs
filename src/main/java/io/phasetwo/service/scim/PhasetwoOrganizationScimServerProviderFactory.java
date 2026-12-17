@@ -11,11 +11,26 @@ import org.keycloak.models.KeycloakSessionFactory;
 public class PhasetwoOrganizationScimServerProviderFactory
     implements OrganizationScimServerProviderFactory {
 
-  public static final String PROVIDER_ID = "default";
+  /**
+   * keycloak-scim-server registers its own provider for Keycloak organizations as "default". This
+   * factory used to share that id, so only one of the two survived and which one depended on the
+   * order the provider jars were loaded. When the Keycloak organizations provider won, every
+   * organization SCIM request answered 404 "Organization not found".
+   */
+  public static final String PROVIDER_ID = "phasetwo";
 
   @Override
   public String getId() {
     return PROVIDER_ID;
+  }
+
+  /**
+   * Makes this the default organization SCIM provider. With more than one provider and none
+   * configured, Keycloak chooses the one with the highest order above 0.
+   */
+  @Override
+  public int order() {
+    return 100;
   }
 
   @Override
