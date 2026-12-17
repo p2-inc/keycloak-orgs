@@ -28,6 +28,12 @@ public interface OrganizationProvider extends Provider {
   Stream<OrganizationModel> getOrganizationsStreamForDomain(
       RealmModel realm, String domain, boolean verified);
 
+  /**
+   * Whether any organization in the realm holds {@code domain}. Answered with a single COUNT query,
+   * so callers do not have to load organizations to test domain ownership.
+   */
+  boolean isDomainUsedByAnyOrganization(RealmModel realm, String domain);
+
   Stream<OrganizationModel> getUserOrganizationsStream(RealmModel realm, UserModel user);
 
   Stream<OrganizationModel> searchForOrganizationStream(

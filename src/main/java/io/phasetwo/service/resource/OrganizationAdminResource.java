@@ -59,10 +59,7 @@ public class OrganizationAdminResource extends AbstractAdminResource<Organizatio
       if (domain == null) continue;
       String requested = domain.toLowerCase(Locale.ROOT);
       if (held.contains(requested)) continue;
-      boolean heldByAnother =
-          orgs.getOrganizationsStreamForDomain(realm, requested, false)
-              .anyMatch(o -> organization == null || !o.getId().equals(organization.getId()));
-      if (heldByAnother) {
+      if (orgs.isDomainUsedByAnyOrganization(realm, requested)) {
         throw new ClientErrorException(
             String.format("Domain %s is already used by another organization.", requested),
             Response.Status.CONFLICT);
