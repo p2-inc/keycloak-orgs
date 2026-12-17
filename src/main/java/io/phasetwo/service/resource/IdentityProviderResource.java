@@ -93,6 +93,17 @@ public class IdentityProviderResource extends OrganizationAdminResource {
     // force alias
     providerRep.setAlias(alias);
 
+    // A delegated organization admin may not repoint the broker login flows. Changing them would
+    // drop the organization post-broker login flow (which enforces membership and IdP validation)
+    // or point first-broker login at an arbitrary realm flow. Keep the persisted flows; a realm
+    // admin (manage-organizations) may still change them.
+    if (!auth.hasManageOrgs()) {
+      IdentityProviderRepresentation current =
+          org.keycloak.models.utils.ModelToRepresentation.toRepresentation(session, realm, idp);
+      providerRep.setFirstBrokerLoginFlowAlias(current.getFirstBrokerLoginFlowAlias());
+      providerRep.setPostBrokerLoginFlowAlias(current.getPostBrokerLoginFlowAlias());
+    }
+
     return kcResource.update(providerRep);
   }
 

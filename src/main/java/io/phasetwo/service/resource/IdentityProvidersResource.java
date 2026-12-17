@@ -197,6 +197,15 @@ public class IdentityProvidersResource extends OrganizationAdminResource {
       representation.getConfig().remove(ORG_SHARED_IDP_KEY);
     }
 
+    // A delegated organization admin does not control the broker login flows. The post-broker flow
+    // is pinned to the organization flow in idpDefaults; pin first-broker login to the realm
+    // default
+    // here so a delegated admin cannot supply an arbitrary (e.g. auto-link) first-broker flow. A
+    // realm admin (manage-organizations) keeps control.
+    if (!auth.hasManageOrgs() && realm.getFirstBrokerLoginFlow() != null) {
+      representation.setFirstBrokerLoginFlowAlias(realm.getFirstBrokerLoginFlow().getAlias());
+    }
+
     idpDefaults(representation, Optional.of(linkFromRep(representation)));
     if (realm.getAttribute(ORG_CONFIG_VALIDATE_IDP_KEY, false)) {
       representation.getConfig().put(ORG_VALIDATION_PENDING_CONFIG_KEY, "true");
