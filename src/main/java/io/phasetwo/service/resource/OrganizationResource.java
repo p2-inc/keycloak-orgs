@@ -153,6 +153,7 @@ public class OrganizationResource extends OrganizationAdminResource {
     log.debugf("Update org for %s", realm.getName());
 
     if (auth.hasManageOrgs() || auth.hasOrgManageOrg(organization)) {
+      rejectDomainsHeldByOtherOrganizations(body.getDomains(), organization);
 
       organization.setName(body.getName());
       organization.setDisplayName(body.getDisplayName());

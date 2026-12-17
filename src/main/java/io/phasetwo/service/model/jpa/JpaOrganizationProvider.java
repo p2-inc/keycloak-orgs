@@ -131,6 +131,20 @@ public class JpaOrganizationProvider implements OrganizationProvider {
         .map(de -> new OrganizationAdapter(session, realm, em, de.getOrganization()));
   }
 
+  @Override
+  public boolean isDomainUsedByAnyOrganization(RealmModel realm, String domain) {
+    try {
+      domain = InternetDomainName.from(domain).toString();
+    } catch (IllegalArgumentException e) {
+      return false;
+    }
+
+    TypedQuery<Long> query = em.createNamedQuery("countOrganizationsForDomain", Long.class);
+    query.setParameter("domain", domain);
+    query.setParameter("realmId", realm.getId());
+    return query.getSingleResult() > 0;
+  }
+
   public static String createSearchString(String search) {
     if (Strings.isNullOrEmpty(search)) return "%";
     if (!search.startsWith("%")) search = "%" + search;

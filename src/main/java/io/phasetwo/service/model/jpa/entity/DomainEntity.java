@@ -1,6 +1,17 @@
 package io.phasetwo.service.model.jpa.entity;
 
-import jakarta.persistence.*;
+import jakarta.persistence.Access;
+import jakarta.persistence.AccessType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.NamedQueries;
+import jakarta.persistence.NamedQuery;
+import jakarta.persistence.OneToOne;
+import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 
 /** */
 @NamedQueries({
@@ -21,7 +32,11 @@ import jakarta.persistence.*;
           "SELECT t FROM DomainEntity t WHERE t.organization = :organization AND lower(t.domain) LIKE lower(:search)"),
   @NamedQuery(
       name = "getDomainCount",
-      query = "select count(t) from DomainEntity t where t.organization = :organization")
+      query = "select count(t) from DomainEntity t where t.organization = :organization"),
+  @NamedQuery(
+      name = "countOrganizationsForDomain",
+      query =
+          "SELECT count(t) FROM DomainEntity t WHERE t.domain = :domain AND t.organization.realmId = :realmId")
 })
 @Entity
 @Table(
