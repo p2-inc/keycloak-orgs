@@ -187,6 +187,16 @@ public class IdentityProvidersResource extends OrganizationAdminResource {
               "Insufficient permission to create identity providers for %s", organization.getId()));
     }
 
+    // The owning organization(s) are assigned server-side from the caller's organization (see
+    // idpDefaults). Ignore any home.idp.discovery.org / .shared supplied in the request body so
+    // ownership cannot be set to another organization: with shared IdPs enabled,
+    // addMultiOrganization would otherwise keep a client-supplied owner id and only append the
+    // caller's org.
+    if (representation.getConfig() != null) {
+      representation.getConfig().remove(ORG_OWNER_CONFIG_KEY);
+      representation.getConfig().remove(ORG_SHARED_IDP_KEY);
+    }
+
     idpDefaults(representation, Optional.of(linkFromRep(representation)));
     if (realm.getAttribute(ORG_CONFIG_VALIDATE_IDP_KEY, false)) {
       representation.getConfig().put(ORG_VALIDATION_PENDING_CONFIG_KEY, "true");
