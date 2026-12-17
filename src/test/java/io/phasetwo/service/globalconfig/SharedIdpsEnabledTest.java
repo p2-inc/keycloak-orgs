@@ -4,8 +4,11 @@ import static io.phasetwo.service.Helpers.objectMapper;
 import static io.phasetwo.service.Orgs.ORG_OWNER_CONFIG_KEY;
 import static io.phasetwo.service.Orgs.ORG_SHARED_IDP_KEY;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -425,6 +428,70 @@ public class SharedIdpsEnabledTest extends AbstractOrganizationTest {
 
     // delete idp
     keycloak.realm(REALM).identityProviders().get(alias1).remove();
+  }
+
+  // Ownership is assigned server-side from the caller's organization. A home.idp.discovery.org
+  // value supplied in the IdP create body must not add another organization as an owner; the
+  // foreign id is ignored.
+  @Test
+  void testCreateIdpCannotClaimAnotherOrganizationAsOwner() throws IOException {
+    var owner =
+        createOrganization(
+            new OrganizationRepresentation().name("owner-org").domains(List.of("owner.example")));
+    var other =
+        createOrganization(
+            new OrganizationRepresentation().name("other-org").domains(List.of("other.example")));
+    try {
+      String alias = "org-owned-idp";
+      IdentityProviderRepresentation idp = new IdentityProviderRepresentation();
+      idp.setAlias(alias);
+      idp.setProviderId("oidc");
+      idp.setEnabled(true);
+      idp.setConfig(
+          new ImmutableMap.Builder<String, Object>()
+              .put("useJwksUrl", "true")
+              .put("syncMode", "FORCE")
+              .put("authorizationUrl", "https://foo.com")
+              .put("tokenUrl", "https://foo.com")
+              .put("clientAuthMethod", "client_secret_post")
+              .put("clientId", "aabbcc")
+              .put("clientSecret", "112233")
+              // supply another organization's id as the owner in the request body
+              .put(ORG_OWNER_CONFIG_KEY, other.getId())
+              .put(ORG_SHARED_IDP_KEY, "true")
+              .build());
+
+      // create the IdP under the caller's own organization
+      var createResp = postRequest(idp, owner.getId(), "idps");
+      assertThat(
+          createResp.getStatusCode(),
+          is(jakarta.ws.rs.core.Response.Status.CREATED.getStatusCode()));
+
+      // the caller's org owns the IdP, with exactly its own id; the supplied foreign id is gone
+      var ownerIdps = getRequest(owner.getId(), "idps");
+      assertThat(
+          ownerIdps.getStatusCode(), is(jakarta.ws.rs.core.Response.Status.OK.getStatusCode()));
+      List<IdentityProviderRepresentation> owned =
+          objectMapper().readValue(ownerIdps.getBody().asString(), new TypeReference<>() {});
+      assertThat(owned, hasSize(1));
+      var owners =
+          Arrays.asList(
+              Constants.CFG_DELIMITER_PATTERN.split(
+                  owned.get(0).getConfig().get(ORG_OWNER_CONFIG_KEY).toString()));
+      assertThat(owners, contains(owner.getId()));
+      assertThat(owners, not(hasItem(other.getId())));
+
+      // the other org does not own the IdP
+      var otherIdps = getRequest(other.getId(), "idps");
+      List<IdentityProviderRepresentation> otherOwned =
+          objectMapper().readValue(otherIdps.getBody().asString(), new TypeReference<>() {});
+      assertThat(otherOwned, hasSize(0));
+
+      keycloak.realm(REALM).identityProviders().get(alias).remove();
+    } finally {
+      deleteOrganization(other.getId());
+      deleteOrganization(owner.getId());
+    }
   }
 
   @BeforeEach
