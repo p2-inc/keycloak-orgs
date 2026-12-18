@@ -35,6 +35,7 @@ import java.util.stream.Stream;
 import lombok.extern.jbosslog.JBossLog;
 import org.keycloak.client.clienttype.ClientTypeException;
 import org.keycloak.events.admin.OperationType;
+import org.keycloak.models.AuthenticationFlowModel;
 import org.keycloak.models.ClientModel;
 import org.keycloak.models.IdentityProviderModel;
 import org.keycloak.models.ModelDuplicateException;
@@ -195,6 +196,19 @@ public class IdentityProvidersResource extends OrganizationAdminResource {
     if (representation.getConfig() != null) {
       representation.getConfig().remove(ORG_OWNER_CONFIG_KEY);
       representation.getConfig().remove(ORG_SHARED_IDP_KEY);
+    }
+
+    // A delegated organization admin does not control the broker login flows. Pin first-broker
+    // login to the realm default (or none, when the realm has no default), so a delegated admin
+    // cannot supply an arbitrary (e.g. auto-link) first-broker flow. Drop any requested post-broker
+    // flow: idpDefaults only falls back to the organization flow when none is given, and keeps any
+    // other value (including a blank one, which removes the post-broker flow). A realm admin
+    // (manage-organizations) keeps control of both.
+    if (!auth.hasManageOrgs()) {
+      AuthenticationFlowModel realmFirstBrokerFlow = realm.getFirstBrokerLoginFlow();
+      representation.setFirstBrokerLoginFlowAlias(
+          realmFirstBrokerFlow != null ? realmFirstBrokerFlow.getAlias() : null);
+      representation.setPostBrokerLoginFlowAlias(null);
     }
 
     idpDefaults(representation, Optional.of(linkFromRep(representation)));
