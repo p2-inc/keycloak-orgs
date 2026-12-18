@@ -2,6 +2,7 @@ package io.phasetwo.service.resource;
 
 import static io.phasetwo.service.Orgs.ORG_OWNER_CONFIG_KEY;
 import static io.phasetwo.service.Orgs.ORG_SHARED_IDP_KEY;
+import static io.phasetwo.service.Orgs.ORG_VALIDATION_PENDING_CONFIG_KEY;
 
 import io.phasetwo.service.model.OrganizationModel;
 import io.phasetwo.service.util.IdentityProviders;
@@ -89,6 +90,18 @@ public class IdentityProviderResource extends OrganizationAdminResource {
     providerRep.getConfig().put("hideOnLoginPage", "true");
     IdentityProviders.setAttributeMultivalued(providerRep.getConfig(), ORG_OWNER_CONFIG_KEY, orgs);
     providerRep.getConfig().put(ORG_SHARED_IDP_KEY, idp.getConfig().get(ORG_SHARED_IDP_KEY));
+
+    // The validation-pending flag is cleared only by a validation login (ValidateIdpAuthenticator).
+    // Keycloak replaces the stored config with the request's, so keep the stored value for a
+    // delegated organization admin; a realm admin (manage-organizations) may still change it.
+    if (!auth.hasManageOrgs()) {
+      String pending = idp.getConfig().get(ORG_VALIDATION_PENDING_CONFIG_KEY);
+      if (pending == null) {
+        providerRep.getConfig().remove(ORG_VALIDATION_PENDING_CONFIG_KEY);
+      } else {
+        providerRep.getConfig().put(ORG_VALIDATION_PENDING_CONFIG_KEY, pending);
+      }
+    }
 
     // force alias
     providerRep.setAlias(alias);
