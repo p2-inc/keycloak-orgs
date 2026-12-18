@@ -98,4 +98,48 @@ public class OrgAdminPortalLinkGuardTest extends AbstractOrganizationTest {
       deleteOrganization(org.getId());
     }
   }
+
+  private Response portalLinkWithBaseUri(Keycloak client, String orgId, String baseUri) {
+    return given()
+        .baseUri(getAuthUrl())
+        .basePath("realms/" + REALM + "/orgs/" + orgId + "/portal-link")
+        .header(new Header("content-type", MediaType.APPLICATION_FORM_URLENCODED))
+        .auth()
+        .oauth2(client.tokenManager().getAccessTokenString())
+        .formParam("baseUri", baseUri)
+        .when()
+        .post()
+        .andReturn();
+  }
+
+  @Test
+  void orgAdminCannotRedirectPortalLinkOffOrigin() throws IOException {
+    // The baseUri is reflected into the post-auth redirect in the action token. A delegated org
+    // admin must not aim it at an off-origin URL; a realm admin is unrestricted. The target is the
+    // org's own admin service user (empty userId), which passes the target guard, so the baseUri is
+    // what decides the outcome.
+    createWizardClient();
+    OrganizationRepresentation org =
+        createOrganization(
+            new OrganizationRepresentation().name("pl-redir").domains(List.of("pl-redir.example")));
+    String[] adminId = new String[1];
+    Keycloak orgAdmin = makeOrgAdmin(org, "pl-redir-admin", adminId);
+    try {
+      Response evil =
+          portalLinkWithBaseUri(orgAdmin, org.getId(), "https://evil-redirect.example/pwn");
+      assertThat(evil.getStatusCode(), is(Status.BAD_REQUEST.getStatusCode()));
+
+      // a same-origin baseUri is accepted
+      Response sameOrigin = portalLinkWithBaseUri(orgAdmin, org.getId(), getAuthUrl());
+      assertThat(sameOrigin.getStatusCode(), is(Status.OK.getStatusCode()));
+
+      // a realm admin (manage-organizations) is unrestricted
+      Response asRealmAdmin =
+          portalLinkWithBaseUri(keycloak, org.getId(), "https://evil-redirect.example/pwn");
+      assertThat(asRealmAdmin.getStatusCode(), is(Status.OK.getStatusCode()));
+    } finally {
+      deleteUser(keycloak, REALM, adminId[0]);
+      deleteOrganization(org.getId());
+    }
+  }
 }

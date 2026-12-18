@@ -223,6 +223,13 @@ public class OrganizationResource extends OrganizationAdminResource {
     try {
       UriInfo uriInfo = session.getContext().getUri();
       URI base = "".equals(baseUri) ? uriInfo.getBaseUri() : newUri(baseUri);
+      // The baseUri is reflected into the post-authentication redirect baked into the portal-link
+      // action token. A delegated org admin does not control where that redirect points, so require
+      // a supplied baseUri to share the request's own origin (scheme/host/port). A full realm admin
+      // is unrestricted.
+      if (!auth.hasManageOrgs() && !"".equals(baseUri) && !sameOrigin(base, uriInfo.getBaseUri())) {
+        throw new BadRequestException("baseUri must match the request origin");
+      }
       String redirectUri =
           Urls.realmBase(base).path(realm.getName()).path("wizard").build().toString();
       log.debugf("%s redirectUri %s", IDP_WIZARD_CLIENT, redirectUri);
@@ -344,5 +351,32 @@ public class OrganizationResource extends OrganizationAdminResource {
       log.warnf(e, "Error creating URI from %s", u);
     }
     return null;
+  }
+
+  /** True when both URIs have the same scheme, host and effective port. A null URI is not a match. */
+  private static boolean sameOrigin(URI a, URI b) {
+    if (a == null || b == null) {
+      return false;
+    }
+    return eqIgnoreCase(a.getScheme(), b.getScheme())
+        && eqIgnoreCase(a.getHost(), b.getHost())
+        && effectivePort(a) == effectivePort(b);
+  }
+
+  private static boolean eqIgnoreCase(String a, String b) {
+    return a == null ? b == null : a.equalsIgnoreCase(b);
+  }
+
+  private static int effectivePort(URI u) {
+    if (u.getPort() != -1) {
+      return u.getPort();
+    }
+    if ("https".equalsIgnoreCase(u.getScheme())) {
+      return 443;
+    }
+    if ("http".equalsIgnoreCase(u.getScheme())) {
+      return 80;
+    }
+    return -1;
   }
 }
