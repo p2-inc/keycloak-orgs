@@ -42,9 +42,9 @@ public final class IdentityProviders {
   /**
    * The only identity provider mapper types a delegated organization admin (a holder of the
    * org-scoped {@code manage-identity-providers} role) is permitted to create or update. This is an
-   * <strong>allowlist by design</strong>: the set is restricted to attribute/username mappers that
-   * merely copy incoming claims/attributes onto the brokered user's profile, and every other mapper
-   * type is denied.
+   * <strong>allowlist by design</strong>: the set is restricted to attribute mappers that merely
+   * copy incoming claims/attributes onto the brokered user's profile, and every other mapper type is
+   * denied.
    *
    * <p>A denylist is not sufficient here — mappers can escalate privilege through many vectors: role
    * importers grant realm/client roles (e.g. {@code realm-management.realm-admin}); group importers
@@ -53,13 +53,17 @@ public final class IdentityProviders {
    * mappers apply without checking that the delegated admin holds the granted privilege, so only an
    * explicitly vetted allowlist is safe. Full realm admins ({@code manage-organizations}) are not
    * subject to this restriction.
+   *
+   * <p><strong>Username mappers are deliberately excluded.</strong> {@code oidc-username-idp-mapper}
+   * and {@code saml-username-idp-mapper} set the brokered user's local username from an
+   * IdP-controlled claim. The username is the account-linking key: under a first-broker-login flow
+   * that auto-links by username (e.g. {@code idp-create-user-if-unique} followed by
+   * {@code idp-auto-link}), a delegated admin who controls the external IdP could assert a claim that
+   * resolves to a victim's username and be signed in as that victim, with no credentials. Setting the
+   * username from a claim is therefore a privileged operation reserved for full realm admins.
    */
   public static final Set<String> ORG_ADMIN_ALLOWED_MAPPER_TYPES =
-      Set.of(
-          "oidc-user-attribute-idp-mapper",
-          "oidc-username-idp-mapper",
-          "saml-user-attribute-idp-mapper",
-          "saml-username-idp-mapper");
+      Set.of("oidc-user-attribute-idp-mapper", "saml-user-attribute-idp-mapper");
 
   /**
    * @return true if the mapper type is on the delegated-org-admin allowlist and may therefore be
