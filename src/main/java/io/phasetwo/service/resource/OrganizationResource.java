@@ -5,16 +5,20 @@ import static io.phasetwo.service.resource.Converters.convertOrganizationModelTo
 import static io.phasetwo.service.resource.OrganizationAdminAuth.DEFAULT_ORG_ROLES;
 import static io.phasetwo.service.resource.OrganizationResourceType.ORGANIZATION;
 
+import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableMap;
 import io.phasetwo.service.auth.action.PortalLinkActionToken;
+import io.phasetwo.service.model.DomainModel;
 import io.phasetwo.service.model.OrganizationModel;
 import io.phasetwo.service.model.OrganizationRoleModel;
 import io.phasetwo.service.representation.Organization;
+import io.phasetwo.service.util.Domains;
 import jakarta.validation.Valid;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.DefaultValue;
+import jakarta.ws.rs.ForbiddenException;
 import jakarta.ws.rs.FormParam;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.NotAuthorizedException;
@@ -253,6 +257,19 @@ public class OrganizationResource extends OrganizationAdminResource {
       }
       log.debugf("Using user %s (%s) for portal-link", user.getUsername(), user.getId());
 
+      // A delegated organization admin (without realm manage-organizations) may mint a portal
+      // login link only for the organization's own admin service user or for a user whose verified
+      // email is on one of the organization's verified domains. Membership and the default roles
+      // are not a sufficient guard on their own: an org admin can force-add an arbitrary realm user
+      // as a member and self-grant those roles, so without this check they could open a browser
+      // session as that user (account takeover). A realm admin keeps the unrestricted path.
+      if (!auth.hasManageOrgs() && !isPortalLinkTargetAllowed(user)) {
+        throw new ForbiddenException(
+            String.format(
+                "Insufficient permission to create a portal link as user %s for organization %s",
+                user.getId(), organization.getId()));
+      }
+
       // check membership and roles
       if (!organization.hasMembership(user)) {
         throw new BadRequestException(
@@ -290,6 +307,25 @@ public class OrganizationResource extends OrganizationAdminResource {
       log.warn("Error creating portal link", e);
     }
     return Response.serverError().build();
+  }
+
+  /**
+   * Whether a delegated organization admin may mint a portal login link as {@code user}: either the
+   * organization's own admin service user ({@code org-admin-<orgId>}) or a user whose verified email
+   * is on one of the organization's verified domains. This is the non-forgeable tie an org admin
+   * cannot manufacture, unlike membership and the default org roles.
+   */
+  private boolean isPortalLinkTargetAllowed(UserModel user) {
+    if (String.format("org-admin-%s", organization.getId()).equals(user.getUsername())) {
+      return true;
+    }
+    if (Strings.isNullOrEmpty(user.getEmail()) || !user.isEmailVerified()) {
+      return false;
+    }
+    return Domains.extract(user.getEmail())
+        .map(organization::getDomain)
+        .map(DomainModel::isVerified)
+        .orElse(false);
   }
 
   private UriBuilder actionTokenBuilder(URI baseUri, String tokenString, String clientId) {
