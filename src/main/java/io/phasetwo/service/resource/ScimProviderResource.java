@@ -1,16 +1,28 @@
 package io.phasetwo.service.resource;
 
 import static io.phasetwo.service.Orgs.ORG_CONFIG_SCIM_ENABLED_KEY;
-import static io.phasetwo.service.resource.Converters.*;
-import static io.phasetwo.service.resource.OrganizationResourceType.*;
+import static io.phasetwo.service.resource.Converters.convertRepresentationToScimConfig;
+import static io.phasetwo.service.resource.Converters.convertScimConfigToRepresentation;
+import static io.phasetwo.service.resource.OrganizationResourceType.ORGANIZATION;
 
 import io.phasetwo.service.model.OrganizationModel;
+import io.phasetwo.service.representation.JwtScimAuth;
 import io.phasetwo.service.representation.OrganizationScimRepresentation;
 import io.phasetwo.service.scim.ComponentScimConfig;
 import io.phasetwo.service.scim.spi.ScimConfigurationProvider;
-import jakarta.ws.rs.*;
+import io.phasetwo.service.util.OutboundTargets;
+import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.DELETE;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.NotAuthorizedException;
+import jakarta.ws.rs.NotFoundException;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.PUT;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import java.util.Set;
 import lombok.extern.jbosslog.JBossLog;
 import org.keycloak.events.admin.OperationType;
 
@@ -26,6 +38,22 @@ public class ScimProviderResource extends OrganizationAdminResource {
 
   private ScimConfigurationProvider getConfigProvider() {
     return session.getProvider(ScimConfigurationProvider.class);
+  }
+
+  /**
+   * A delegated org admin must not store a SCIM external JWKS URL that points at internal
+   * infrastructure: Keycloak fetches {@code externalJwksUri} server-side when validating an inbound
+   * SCIM JWT, so an internal URL here is an SSRF primitive. A full realm admin is trusted.
+   */
+  private void requirePublicJwksForDelegatedAdmin(OrganizationScimRepresentation rep) {
+    if (auth.hasManageOrgs() || rep == null) {
+      return;
+    }
+    if (rep.getAuth() instanceof JwtScimAuth jwt
+        && jwt.getJwksUri() != null
+        && !jwt.getJwksUri().isBlank()) {
+      OutboundTargets.requirePublicTarget(jwt.getJwksUri(), Set.of("https"));
+    }
   }
 
   /**
@@ -71,6 +99,8 @@ public class ScimProviderResource extends OrganizationAdminResource {
               "Insufficient permission to manage SCIM config for %s", organization.getId()));
     }
 
+    requirePublicJwksForDelegatedAdmin(rep);
+
     ScimConfigurationProvider configProvider = getConfigProvider();
     if (configProvider.hasConfiguration(organization.getId())) {
       return Response.status(Response.Status.CONFLICT)
@@ -105,6 +135,8 @@ public class ScimProviderResource extends OrganizationAdminResource {
           String.format(
               "Insufficient permission to manage SCIM config for %s", organization.getId()));
     }
+
+    requirePublicJwksForDelegatedAdmin(rep);
 
     ScimConfigurationProvider configProvider = getConfigProvider();
     if (!configProvider.hasConfiguration(organization.getId())) {

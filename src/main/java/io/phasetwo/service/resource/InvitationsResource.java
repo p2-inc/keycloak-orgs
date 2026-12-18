@@ -106,11 +106,16 @@ public class InvitationsResource extends OrganizationAdminResource {
     }
 
     try {
-      UserModel inviter = null;
-      if (invitation.getInviterId() == null || invitation.getInviterId().equals("")) {
-        inviter = auth.getUser();
-      } else {
+      // A delegated org admin must not be able to forge the inviter (the invitation email renders
+      // the inviter as the sender). Only a full realm admin may attribute an invitation to another
+      // user; for everyone else the inviter is pinned to the authenticated caller.
+      UserModel inviter;
+      if (auth.hasManageOrgs()
+          && invitation.getInviterId() != null
+          && !invitation.getInviterId().isEmpty()) {
         inviter = session.users().getUserById(realm, invitation.getInviterId());
+      } else {
+        inviter = auth.getUser();
       }
 
       InvitationModel i = organization.addInvitation(email, inviter);
@@ -273,6 +278,10 @@ public class InvitationsResource extends OrganizationAdminResource {
   public Response resendEmail(@PathParam("invitationId") String invitationId) {
     log.debugf(
         "Resend invitation for %s %s %s", realm.getName(), organization.getId(), invitationId);
+    // Resending sends an email from the realm's SMTP identity, so it must require manage, like
+    // every
+    // other mutating invitation operation; view-invitations alone is not enough.
+    canManage();
     InvitationModel invitation = organization.getInvitation(invitationId);
     if (invitation == null) {
       throw new NotFoundException(String.format("No invitation with id %s", invitationId));
