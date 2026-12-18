@@ -176,7 +176,7 @@ public class IdentityProviderResource extends OrganizationAdminResource {
       throw new ForbiddenException(
           String.format(
               "Identity provider mapper type '%s' is not permitted for organization-scoped identity"
-                  + " provider management of %s. Only attribute and username mappers are allowed.",
+                  + " provider management of %s. Only attribute mappers are allowed.",
               type, organization.getId()));
     }
   }
