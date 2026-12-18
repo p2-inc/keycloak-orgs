@@ -146,6 +146,48 @@ public class OrgAdminInvitationScimGuardTest extends AbstractOrganizationTest {
     deleteOrganization(attackerOrg);
   }
 
+  // #13 regression guard: a realm admin holding only manage-organizations (not view-organizations)
+  // must still read any user's invitations. manage- and view-organizations are independent
+  // composites of realm-admin, so dropping the manage path would lock such an admin out.
+  @Test
+  void manageOrgsAdminCanReadAnotherUsersInvitations() throws IOException {
+    String victimOrg = newOrg("manageread");
+    UserRepresentation victim = addMember(victimOrg, "manageread-victim");
+    var inv =
+        postRequest(
+            Map.of("email", "manageread-victim@manageread.example"),
+            "%s/invitations".formatted(victimOrg));
+    assertThat(inv.getStatusCode(), is(Response.Status.CREATED.getStatusCode()));
+
+    // A realm admin with manage-organizations only -- NOT view-organizations, NOT the victim.
+    UserRepresentation admin =
+        createUserWithCredentials(keycloak, REALM, "manageread-admin", "pass");
+    createdUserIds.add(admin.getId());
+    // master realm's org admin roles live on its master-realm admin client
+    String rmId = keycloak.realm(REALM).clients().findByClientId("master-realm").get(0).getId();
+    var manageRole =
+        keycloak
+            .realm(REALM)
+            .clients()
+            .get(rmId)
+            .roles()
+            .get(OrganizationAdminAuth.ROLE_MANAGE_ORGANIZATION)
+            .toRepresentation();
+    keycloak
+        .realm(REALM)
+        .users()
+        .get(admin.getId())
+        .roles()
+        .clientLevel(rmId)
+        .add(List.of(manageRole));
+    Keycloak adminKc = kc("manageread-admin");
+
+    var read = getRequestFromRoot(adminKc, "users", victim.getId(), "invitations");
+    assertThat(read.getStatusCode(), is(Response.Status.OK.getStatusCode()));
+
+    deleteOrganization(victimOrg);
+  }
+
   // #14 ---------------------------------------------------------------------
   @Test
   void delegatedAdminCannotSetInternalScimJwks() throws IOException {

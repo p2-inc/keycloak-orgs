@@ -106,11 +106,12 @@ public class UserResource extends OrganizationAdminResource {
     log.debugv("Get invitations for user %s in realm %s", userId, realm.getName());
 
     // Authorization check - a user may view their own invitations; a realm admin
-    // (view-organizations)
-    // may view any user's. canManageInvitations only asserts the caller's own email is verified, so
-    // it must NOT gate reads of another user's invitations (that was a cross-user disclosure).
+    // (view-organizations or manage-organizations) may view any user's. canManageInvitations only
+    // asserts the caller's own email is verified, so it must NOT gate reads of another user's
+    // invitations (that was a cross-user disclosure). manage-organizations and view-organizations
+    // are independent composites of realm-admin (neither implies the other), so both are checked.
     boolean isSelf = auth.getUser() != null && userId.equals(auth.getUser().getId());
-    if (!(isSelf || auth.hasViewOrgs())) {
+    if (!(isSelf || auth.hasViewOrgs() || auth.hasManageOrgs())) {
       throw new NotAuthorizedException("Insufficient permissions to view user invitations");
     }
 
