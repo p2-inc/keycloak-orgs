@@ -212,6 +212,8 @@ A group of custom REST resources are made available for administrator and custom
 
 - Organizations - CRUD Organizations
 - Memberships - CRUD and check User-Organization membership
+  - `GET /realms/{realm}/orgs/{orgId}/members/{userId}/user` returns the same brief user profile as the member list and requires the same permissions. Use `includeOrgs=true` to include roles in the requested organization.
+  - `GET /realms/{realm}/orgs/{orgId}/members/{userId}` checks membership and returns `204 No Content` for a member.
 - Roles - CRUD Organization Roles and grant/revoke Roles to Users
 - [Bulk Roles](./docs/bulk-roles.md) - support for bulk Roles resources
 - Identity Providers - A subset of the Keycloak IdP APIs that allows Organization administrators to manage their own IdP

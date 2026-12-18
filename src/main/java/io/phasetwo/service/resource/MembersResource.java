@@ -1,9 +1,9 @@
 package io.phasetwo.service.resource;
 
 import static io.phasetwo.service.Orgs.ACTIVE_ORGANIZATION;
-import static io.phasetwo.service.resource.OrganizationResourceType.*;
+import static io.phasetwo.service.resource.OrganizationResourceType.ORGANIZATION_MEMBERSHIP;
 import static org.keycloak.events.EventType.UPDATE_PROFILE;
-import static org.keycloak.models.utils.ModelToRepresentation.*;
+import static org.keycloak.models.utils.ModelToRepresentation.toBriefRepresentation;
 
 import com.google.common.base.Strings;
 import io.phasetwo.service.model.OrganizationMemberModel;
@@ -12,7 +12,17 @@ import io.phasetwo.service.representation.OrganizationMemberAttribute;
 import io.phasetwo.service.representation.UserWithOrgs;
 import io.phasetwo.service.util.ActiveOrganization;
 import jakarta.validation.Valid;
-import jakarta.ws.rs.*;
+import jakarta.ws.rs.BadRequestException;
+import jakarta.ws.rs.DELETE;
+import jakarta.ws.rs.ForbiddenException;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.NotAuthorizedException;
+import jakarta.ws.rs.NotFoundException;
+import jakarta.ws.rs.PUT;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.util.ArrayList;
@@ -52,19 +62,28 @@ public class MembersResource extends OrganizationAdminResource {
 
     return organization
         .searchForMembersStream(searchQuery, firstResult, maxResults, excludeAdmin)
-        .map(
-            userModel -> {
-              UserWithOrgs u = new UserWithOrgs(toBriefRepresentation(userModel));
-              if (addOrgs) {
-                u.addOrganization(
-                    organization.getId(),
-                    organization
-                        .getRolesByUserStream(userModel)
-                        .map(Converters::convertOrganizationRole)
-                        .toList());
-              }
-              return u;
-            });
+        .map(member -> toMemberRepresentation(member, addOrgs));
+  }
+
+  @GET
+  @Path("{userId}/user")
+  @Produces(MediaType.APPLICATION_JSON)
+  public UserWithOrgs getMemberUser(
+      @PathParam("userId") String userId, @QueryParam("includeOrgs") Boolean includeOrgs) {
+    return toMemberRepresentation(requireMember(userId), Boolean.TRUE.equals(includeOrgs));
+  }
+
+  private UserWithOrgs toMemberRepresentation(UserModel member, boolean includeOrgs) {
+    UserWithOrgs representation = new UserWithOrgs(toBriefRepresentation(member));
+    if (includeOrgs) {
+      representation.addOrganization(
+          organization.getId(),
+          organization
+              .getRolesByUserStream(member)
+              .map(Converters::convertOrganizationRole)
+              .toList());
+    }
+    return representation;
   }
 
   @PUT
@@ -178,12 +197,16 @@ public class MembersResource extends OrganizationAdminResource {
   @Path("{userId}")
   public Response getMember(@PathParam("userId") String userId) {
     log.debugf("Check membership %s for %s %s", userId, realm.getName(), organization.getId());
+    requireMember(userId);
+    return Response.noContent().build();
+  }
+
+  private UserModel requireMember(String userId) {
     UserModel member = session.users().getUserById(realm, userId);
-    if (member != null && organization.hasMembership(member)) {
-      return Response.noContent().build();
-    } else {
+    if (member == null || !organization.hasMembership(member)) {
       throw new NotFoundException();
     }
+    return member;
   }
 
   @PUT
