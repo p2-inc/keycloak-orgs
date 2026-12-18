@@ -5,16 +5,20 @@ import static io.phasetwo.service.resource.Converters.convertOrganizationModelTo
 import static io.phasetwo.service.resource.OrganizationAdminAuth.DEFAULT_ORG_ROLES;
 import static io.phasetwo.service.resource.OrganizationResourceType.ORGANIZATION;
 
+import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableMap;
 import io.phasetwo.service.auth.action.PortalLinkActionToken;
+import io.phasetwo.service.model.DomainModel;
 import io.phasetwo.service.model.OrganizationModel;
 import io.phasetwo.service.model.OrganizationRoleModel;
 import io.phasetwo.service.representation.Organization;
+import io.phasetwo.service.util.Domains;
 import jakarta.validation.Valid;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.DefaultValue;
+import jakarta.ws.rs.ForbiddenException;
 import jakarta.ws.rs.FormParam;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.NotAuthorizedException;
@@ -219,6 +223,13 @@ public class OrganizationResource extends OrganizationAdminResource {
     try {
       UriInfo uriInfo = session.getContext().getUri();
       URI base = "".equals(baseUri) ? uriInfo.getBaseUri() : newUri(baseUri);
+      // The baseUri is reflected into the post-authentication redirect baked into the portal-link
+      // action token. A delegated org admin does not control where that redirect points, so require
+      // a supplied baseUri to share the request's own origin (scheme/host/port). A full realm admin
+      // is unrestricted.
+      if (!auth.hasManageOrgs() && !"".equals(baseUri) && !sameOrigin(base, uriInfo.getBaseUri())) {
+        throw new BadRequestException("baseUri must match the request origin");
+      }
       String redirectUri =
           Urls.realmBase(base).path(realm.getName()).path("wizard").build().toString();
       log.debugf("%s redirectUri %s", IDP_WIZARD_CLIENT, redirectUri);
@@ -252,6 +263,19 @@ public class OrganizationResource extends OrganizationAdminResource {
         throw new BadRequestException(String.format("User %s not found", userId));
       }
       log.debugf("Using user %s (%s) for portal-link", user.getUsername(), user.getId());
+
+      // A delegated organization admin (without realm manage-organizations) may mint a portal
+      // login link only for the organization's own admin service user or for a user whose verified
+      // email is on one of the organization's verified domains. Membership and the default roles
+      // are not a sufficient guard on their own: an org admin can force-add an arbitrary realm user
+      // as a member and self-grant those roles, so without this check they could open a browser
+      // session as that user (account takeover). A realm admin keeps the unrestricted path.
+      if (!auth.hasManageOrgs() && !isPortalLinkTargetAllowed(user)) {
+        throw new ForbiddenException(
+            String.format(
+                "Insufficient permission to create a portal link as user %s for organization %s",
+                user.getId(), organization.getId()));
+      }
 
       // check membership and roles
       if (!organization.hasMembership(user)) {
@@ -292,6 +316,25 @@ public class OrganizationResource extends OrganizationAdminResource {
     return Response.serverError().build();
   }
 
+  /**
+   * Whether a delegated organization admin may mint a portal login link as {@code user}: either the
+   * organization's own admin service user ({@code org-admin-<orgId>}) or a user whose verified email
+   * is on one of the organization's verified domains. This is the non-forgeable tie an org admin
+   * cannot manufacture, unlike membership and the default org roles.
+   */
+  private boolean isPortalLinkTargetAllowed(UserModel user) {
+    if (String.format("org-admin-%s", organization.getId()).equals(user.getUsername())) {
+      return true;
+    }
+    if (Strings.isNullOrEmpty(user.getEmail()) || !user.isEmailVerified()) {
+      return false;
+    }
+    return Domains.extract(user.getEmail())
+        .map(organization::getDomain)
+        .map(DomainModel::isVerified)
+        .orElse(false);
+  }
+
   private UriBuilder actionTokenBuilder(URI baseUri, String tokenString, String clientId) {
     log.debugf("baseUri: %s, tokenString: %s, clientId: %s", baseUri, tokenString, clientId);
     return Urls.realmBase(baseUri)
@@ -308,5 +351,32 @@ public class OrganizationResource extends OrganizationAdminResource {
       log.warnf(e, "Error creating URI from %s", u);
     }
     return null;
+  }
+
+  /** True when both URIs have the same scheme, host and effective port. A null URI is not a match. */
+  private static boolean sameOrigin(URI a, URI b) {
+    if (a == null || b == null) {
+      return false;
+    }
+    return eqIgnoreCase(a.getScheme(), b.getScheme())
+        && eqIgnoreCase(a.getHost(), b.getHost())
+        && effectivePort(a) == effectivePort(b);
+  }
+
+  private static boolean eqIgnoreCase(String a, String b) {
+    return a == null ? b == null : a.equalsIgnoreCase(b);
+  }
+
+  private static int effectivePort(URI u) {
+    if (u.getPort() != -1) {
+      return u.getPort();
+    }
+    if ("https".equalsIgnoreCase(u.getScheme())) {
+      return 443;
+    }
+    if ("http".equalsIgnoreCase(u.getScheme())) {
+      return 80;
+    }
+    return -1;
   }
 }
