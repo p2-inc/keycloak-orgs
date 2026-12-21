@@ -1,5 +1,6 @@
 package io.phasetwo.service.model.jpa.entity;
 
+import io.phasetwo.service.util.Domains;
 import jakarta.persistence.Access;
 import jakarta.persistence.AccessType;
 import jakarta.persistence.Column;
@@ -14,22 +15,27 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
 /** */
+// Null lookup values may have been written by an older node during a rolling upgrade.
 @NamedQueries({
   @NamedQuery(
       name = "getDomainsByName",
       query =
-          "SELECT t FROM DomainEntity t WHERE t.domain = :domain AND t.organization.realmId = :realmId"),
+          "SELECT t FROM DomainEntity t WHERE (t.normalizedDomain = :domain OR t.normalizedDomain IS NULL) AND t.organization.realmId = :realmId"),
   @NamedQuery(
       name = "getVerifiedDomainsByName",
       query =
-          "SELECT t FROM DomainEntity t WHERE t.domain = :domain AND t.verified = :verified AND t.organization.realmId = :realmId"),
+          "SELECT t FROM DomainEntity t WHERE (t.normalizedDomain = :domain OR t.normalizedDomain IS NULL) AND t.verified = :verified AND t.organization.realmId = :realmId"),
+  @NamedQuery(
+      name = "getDomainsByOrganizationAndNormalizedName",
+      query =
+          "SELECT t FROM DomainEntity t WHERE t.organization = :organization AND (t.normalizedDomain = :search OR t.normalizedDomain IS NULL)"),
   @NamedQuery(
       name = "getDomainsByOrganization",
       query = "SELECT t FROM DomainEntity t WHERE t.organization = :organization"),
   @NamedQuery(
       name = "getDomainByOrganizationAndDomainName",
       query =
-          "SELECT t FROM DomainEntity t WHERE t.organization = :organization AND lower(t.domain) LIKE lower(:search)"),
+          "SELECT t FROM DomainEntity t WHERE t.organization = :organization AND lower(t.domain) = :search"),
   @NamedQuery(
       name = "getDomainCount",
       query = "select count(t) from DomainEntity t where t.organization = :organization"),
@@ -50,6 +56,9 @@ public class DomainEntity {
 
   @Column(name = "DOMAIN")
   protected String domain;
+
+  @Column(name = "NORMALIZED_DOMAIN", length = 255)
+  protected String normalizedDomain;
 
   @Column(name = "VERIFIED")
   private boolean verified;
@@ -72,6 +81,8 @@ public class DomainEntity {
 
   public void setDomain(String domain) {
     this.domain = domain;
+    // Keep invalid legacy values distinct from rows not yet backfilled.
+    this.normalizedDomain = Domains.normalize(domain).orElse("");
   }
 
   public boolean isVerified() {
