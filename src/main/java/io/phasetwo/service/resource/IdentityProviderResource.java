@@ -2,6 +2,7 @@ package io.phasetwo.service.resource;
 
 import static io.phasetwo.service.Orgs.ORG_OWNER_CONFIG_KEY;
 import static io.phasetwo.service.Orgs.ORG_SHARED_IDP_KEY;
+import static io.phasetwo.service.Orgs.ORG_VALIDATION_PENDING_CONFIG_KEY;
 
 import io.phasetwo.service.model.OrganizationModel;
 import io.phasetwo.service.util.IdentityProviders;
@@ -90,8 +91,31 @@ public class IdentityProviderResource extends OrganizationAdminResource {
     IdentityProviders.setAttributeMultivalued(providerRep.getConfig(), ORG_OWNER_CONFIG_KEY, orgs);
     providerRep.getConfig().put(ORG_SHARED_IDP_KEY, idp.getConfig().get(ORG_SHARED_IDP_KEY));
 
+    // The validation-pending flag is cleared only by a validation login (ValidateIdpAuthenticator).
+    // Keycloak replaces the stored config with the request's, so keep the stored value for a
+    // delegated organization admin; a realm admin (manage-organizations) may still change it.
+    if (!auth.hasManageOrgs()) {
+      String pending = idp.getConfig().get(ORG_VALIDATION_PENDING_CONFIG_KEY);
+      if (pending == null) {
+        providerRep.getConfig().remove(ORG_VALIDATION_PENDING_CONFIG_KEY);
+      } else {
+        providerRep.getConfig().put(ORG_VALIDATION_PENDING_CONFIG_KEY, pending);
+      }
+    }
+
     // force alias
     providerRep.setAlias(alias);
+
+    // A delegated organization admin may not repoint the broker login flows. Changing them would
+    // drop the organization post-broker login flow (which enforces membership and IdP validation)
+    // or point first-broker login at an arbitrary realm flow. Keep the persisted flows; a realm
+    // admin (manage-organizations) may still change them.
+    if (!auth.hasManageOrgs()) {
+      IdentityProviderRepresentation current =
+          org.keycloak.models.utils.ModelToRepresentation.toRepresentation(session, realm, idp);
+      providerRep.setFirstBrokerLoginFlowAlias(current.getFirstBrokerLoginFlowAlias());
+      providerRep.setPostBrokerLoginFlowAlias(current.getPostBrokerLoginFlowAlias());
+    }
 
     return kcResource.update(providerRep);
   }
@@ -152,7 +176,7 @@ public class IdentityProviderResource extends OrganizationAdminResource {
       throw new ForbiddenException(
           String.format(
               "Identity provider mapper type '%s' is not permitted for organization-scoped identity"
-                  + " provider management of %s. Only attribute and username mappers are allowed.",
+                  + " provider management of %s. Only attribute mappers are allowed.",
               type, organization.getId()));
     }
   }

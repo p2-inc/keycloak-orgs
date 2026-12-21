@@ -6,6 +6,7 @@ import static io.phasetwo.service.Orgs.ORG_CONFIG_MULTIPLE_IDPS_KEY;
 import static io.phasetwo.service.Orgs.ORG_CONFIG_PORTAL_LINK_EXPIRATION_KEY;
 import static io.phasetwo.service.Orgs.ORG_CONFIG_SCIM_ENABLED_KEY;
 import static io.phasetwo.service.Orgs.ORG_CONFIG_SHARED_IDPS_KEY;
+import static io.phasetwo.service.Orgs.ORG_CONFIG_SWITCH_ORGANIZATION_TOKENS_KEY;
 import static io.phasetwo.service.Orgs.ORG_CONFIG_VALIDATE_IDP_KEY;
 import static io.phasetwo.service.Orgs.ORG_OWNER_CONFIG_KEY;
 import static io.phasetwo.service.Orgs.ORG_SHARED_IDP_KEY;
@@ -267,6 +268,8 @@ public class OrganizationsResource extends OrganizationAdminResource {
       throw new NotAuthorizedException("Insufficient permission to create organization.");
     }
 
+    rejectDomainsHeldByOtherOrganizations(body.getDomains(), null);
+
     OrganizationModel org;
     if (body.getId() != null && !body.getId().isEmpty()) {
       org =
@@ -313,6 +316,10 @@ public class OrganizationsResource extends OrganizationAdminResource {
     realm.setAttribute(ORG_CONFIG_PORTAL_LINK_EXPIRATION_KEY, body.getExpirationInSecs());
     realm.setAttribute(ORG_CONFIG_DEFAULT_APPLICATION_URI, body.getDefaultApplicationUri());
     realm.setAttribute(ORG_CONFIG_SCIM_ENABLED_KEY, body.isScimEnabled());
+    if (body.getSwitchOrganizationTokens() != null) {
+      realm.setAttribute(
+          ORG_CONFIG_SWITCH_ORGANIZATION_TOKENS_KEY, body.getSwitchOrganizationTokens());
+    }
 
     return Response.ok(body).build();
   }
@@ -350,6 +357,8 @@ public class OrganizationsResource extends OrganizationAdminResource {
     representation.setExpirationInSecs(
         realm.getAttribute(ORG_CONFIG_PORTAL_LINK_EXPIRATION_KEY, 86400));
     representation.setScimEnabled(realm.getAttribute(ORG_CONFIG_SCIM_ENABLED_KEY, false));
+    representation.setSwitchOrganizationTokens(
+        realm.getAttribute(ORG_CONFIG_SWITCH_ORGANIZATION_TOKENS_KEY, true));
 
     return Response.ok(representation).build();
   }

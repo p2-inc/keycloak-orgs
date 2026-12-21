@@ -201,6 +201,52 @@ public class IdentityProviderMapperTypesTest extends AbstractOrganizationTest {
     assertThat(resp.getStatusCode(), is(Response.Status.CREATED.getStatusCode()));
   }
 
+  private IdentityProviderMapperRepresentation forceUsernameMapper(String alias) {
+    IdentityProviderMapperRepresentation mapper = new IdentityProviderMapperRepresentation();
+    mapper.setName("force-username");
+    mapper.setIdentityProviderAlias(alias);
+    mapper.setIdentityProviderMapper("oidc-username-idp-mapper");
+    mapper.setConfig(
+        new ImmutableMap.Builder<String, String>()
+            .put("syncMode", "INHERIT")
+            .put("template", "${CLAIM.preferred_username}")
+            .build());
+    return mapper;
+  }
+
+  @Test
+  void orgAdminCannotForceUsernameViaIdpMapper() throws IOException {
+    // Username control is the account-linking key: a username mapper sets the local username from
+    // an
+    // IdP-controlled claim, so under an auto-link first-broker flow a delegated admin who controls
+    // the external IdP could assert a claim that resolves to a victim's username and be signed in
+    // as
+    // that victim. The username mapper must therefore be denied to a delegated org admin.
+    var orgId = newOrg("username");
+    Keycloak orgAdmin = orgIdpAdmin(orgId, "idpadmin-username");
+
+    String alias = "tenant-idp-username";
+    postRequest(orgAdmin, oidcIdp(alias), "%s/idps".formatted(orgId));
+
+    var attack =
+        postRequest(
+            orgAdmin, forceUsernameMapper(alias), "%s/idps/%s/mappers".formatted(orgId, alias));
+    assertThat(attack.getStatusCode(), is(Response.Status.FORBIDDEN.getStatusCode()));
+  }
+
+  @Test
+  void realmAdminCanStillAssignUsernameViaIdpMapper() throws IOException {
+    // Backward compatibility: a full realm admin (manage-organizations) may still map the username.
+    var orgId = newOrg("username-admin");
+
+    String alias = "admin-idp-username";
+    postRequest(oidcIdp(alias), "%s/idps".formatted(orgId));
+
+    var resp =
+        postRequest(forceUsernameMapper(alias), "%s/idps/%s/mappers".formatted(orgId, alias));
+    assertThat(resp.getStatusCode(), is(Response.Status.CREATED.getStatusCode()));
+  }
+
   @Test
   void realmAdminCanStillAssignRoleViaIdpMapper() throws IOException {
     // Backward compatibility: a full realm admin (manage-organizations) is unaffected.

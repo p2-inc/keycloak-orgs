@@ -45,6 +45,16 @@ public class PortalLinkAuthenticator implements Authenticator {
       // lookup the user
       log.debugf("found user %s in token", token.getSubject());
       UserModel user = session.users().getUserById(realm, token.getSubject());
+      UserModel selected = context.getUser();
+      if (selected != null && (user == null || !selected.getId().equals(user.getId()))) {
+        // The selected user cannot change mid-flow (Keycloak 26.8.3+). Restart the flow and keep
+        // the portal link token so the restarted flow selects its user.
+        context.resetFlow(
+            () ->
+                authSession.setAuthNote(
+                    PortalLinkActionTokenHandler.ORIGINAL_ACTION_TOKEN, tokenString));
+        return;
+      }
       context.setUser(user);
       // context.attachUserSession(authResult.getSession());
       context.success();

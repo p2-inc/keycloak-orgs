@@ -102,6 +102,11 @@ public class DefaultScimConfigurationProvider implements ScimConfigurationProvid
     target.put(ComponentScimConfig.SCIM_LINK_IDP, String.valueOf(source.getLinkIdp()));
     target.put(
         ComponentScimConfig.SCIM_EMAIL_AS_USERNAME, String.valueOf(source.getEmailAsUsername()));
+    target.put(
+        ComponentScimConfig.SCIM_MANAGE_ALL_USERS, String.valueOf(source.getManageAllUsers()));
+    target.put(
+        ComponentScimConfig.SCIM_ADOPT_FEDERATED_USERS,
+        String.valueOf(source.getAdoptFederatedUsers()));
     target.put(ComponentScimConfig.ENABLED_PROPERTY, String.valueOf(source.isEnabled()));
   }
 

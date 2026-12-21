@@ -38,7 +38,11 @@ import jakarta.persistence.UniqueConstraint;
           "SELECT t FROM DomainEntity t WHERE t.organization = :organization AND lower(t.domain) = :search"),
   @NamedQuery(
       name = "getDomainCount",
-      query = "select count(t) from DomainEntity t where t.organization = :organization")
+      query = "select count(t) from DomainEntity t where t.organization = :organization"),
+  @NamedQuery(
+      name = "countOrganizationsForDomain",
+      query =
+          "SELECT count(t) FROM DomainEntity t WHERE t.domain = :domain AND t.organization.realmId = :realmId")
 })
 @Entity
 @Table(

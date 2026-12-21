@@ -1,6 +1,10 @@
 package io.phasetwo.service.scim;
 
+import fi.metatavu.keycloak.scim.server.attributes.AttributeSelection;
 import fi.metatavu.keycloak.scim.server.config.ConfigurationError;
+import fi.metatavu.keycloak.scim.server.filter.ScimFilter;
+import fi.metatavu.keycloak.scim.server.model.Group;
+import fi.metatavu.keycloak.scim.server.model.PatchRequest;
 import fi.metatavu.keycloak.scim.server.organization.OrganizationScimContext;
 import fi.metatavu.keycloak.scim.server.organization.OrganizationScimServer;
 import fi.metatavu.keycloak.scim.server.organization.OrganizationScimServerProvider;
@@ -9,6 +13,7 @@ import io.phasetwo.service.model.OrganizationProvider;
 import io.phasetwo.service.scim.spi.ScimConfigurationProvider;
 import jakarta.ws.rs.InternalServerErrorException;
 import jakarta.ws.rs.NotFoundException;
+import jakarta.ws.rs.core.Response;
 import java.net.URI;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
@@ -34,6 +39,53 @@ public class PhasetwoOrganizationScimServerProvider implements OrganizationScimS
       public OrganizationScimContext getScimContext(
           KeycloakSession session, String organizationId) {
         return createScimContext(session, organizationId);
+      }
+
+      // Phase Two organizations have no Keycloak groups. Their SCIM groups are organization
+      // roles, so the group endpoints are answered from the roles instead of from upstream's
+      // group scope.
+
+      @Override
+      public Response createGroup(OrganizationScimContext scimContext, Group createRequest) {
+        return new PhasetwoOrganizationRoleGroups(scimContext).create(createRequest);
+      }
+
+      @Override
+      public Response listGroups(
+          OrganizationScimContext scimContext,
+          ScimFilter filter,
+          int firstResult,
+          int maxResults,
+          AttributeSelection attributeSelection) {
+        return new PhasetwoOrganizationRoleGroups(scimContext)
+            .list(filter, firstResult, maxResults, attributeSelection);
+      }
+
+      @Override
+      public Response findGroup(
+          OrganizationScimContext scimContext, String id, AttributeSelection attributeSelection) {
+        return new PhasetwoOrganizationRoleGroups(scimContext).find(id, attributeSelection);
+      }
+
+      @Override
+      public Response updateGroup(
+          OrganizationScimContext scimContext, String id, Group updateRequest) {
+        return new PhasetwoOrganizationRoleGroups(scimContext).update(id, updateRequest);
+      }
+
+      @Override
+      public Response patchGroup(
+          OrganizationScimContext scimContext,
+          String groupId,
+          PatchRequest patchRequest,
+          AttributeSelection attributeSelection) {
+        return new PhasetwoOrganizationRoleGroups(scimContext)
+            .patch(groupId, patchRequest, attributeSelection);
+      }
+
+      @Override
+      public Response deleteGroup(OrganizationScimContext scimContext, String id) {
+        return new PhasetwoOrganizationRoleGroups(scimContext).delete(id);
       }
     };
   }

@@ -17,6 +17,7 @@
   * [Organization SCIM API](#organization-scim-api)
 * [Authentication modes](#authentication-modes)
 * [SCIM endpoint](#scim-endpoint)
+  * [Groups are organization roles](#groups-are-organization-roles)
 
 ## Overview
 
@@ -108,6 +109,8 @@ incoming requests and how provisioned users are mapped:
 | **Enabled** | Switch | Whether the SCIM endpoint accepts traffic for this organization. |
 | **Email as username** | Switch | Force the provisioned user's `username` to mirror their `email`. When on, the username is not changed by subsequent SCIM update operations. |
 | **Link to organization IdP** | Switch | Federate the provisioned user with the organization's configured IdP, so they can sign in via SSO once provisioned. |
+| **Manage all users** | Switch | Expose every member of the organization through SCIM, not only users created through SCIM. Those members can then also be deleted through SCIM. Off by default. |
+| **Adopt federated users** | Switch | When a SCIM create clashes with an existing member who was created by logging in through one of the organization's IdPs, and that IdP link identifies the requested user, take over that user instead of returning **409**. Off by default. |
 | **Authentication type** | Select | One of `KEYCLOAK`, `EXTERNAL_JWT`, `EXTERNAL_SECRET`, `EXTERNAL_BASIC`. See [Authentication modes](#authentication-modes). |
 
 Fields beyond the auth-type dropdown depend on the chosen mode (JWT
@@ -144,6 +147,8 @@ The request and response bodies are an `OrganizationScimRepresentation`:
   "enabled": true,
   "email_as_username": false,
   "link_idp": true,
+  "manage_all_users": false,
+  "adopt_federated_users": false,
   "auth": {
     "type": "EXTERNAL_BASIC",
     "username": "okta",
@@ -237,3 +242,31 @@ It implements the standard SCIM 2.0 resource endpoints
 `/Groups`) for the organization's member graph. Configure the upstream
 IdP's SCIM provisioning to point at this URL using the authentication
 mode selected above.
+
+### Groups are organization roles
+
+Phase Two organizations have no groups. The `/Groups` endpoint
+provisions the organization's roles instead:
+
+| SCIM group | Organization role |
+| --- | --- |
+| `id` | Role ID |
+| `displayName` | Role name |
+| `members` | Users granted the role |
+
+* Creating a group creates a role. Renaming a group renames the role,
+  and deleting a group deletes it.
+* Adding and removing members grants and revokes the role.
+* Only members that SCIM manages can be added to a group, and only
+  they are listed in it. A member is managed by SCIM if it was created
+  through SCIM, or if **Manage all users** is on. Adding anyone else
+  fails the request with **400**.
+* The default organization roles (`view-organization`,
+  `manage-organization`, `manage-members` and the other built-in roles)
+  control who can administer the organization, so SCIM does not expose
+  them. They are not listed, and a group with one of their names
+  cannot be created.
+* As with the rest of the SCIM server, the only supported group filter
+  is `displayName eq`. Group `externalId` is not stored.
+* Renaming a group changes the role name in tokens and in the
+  organization API, which use the name to refer to the role.

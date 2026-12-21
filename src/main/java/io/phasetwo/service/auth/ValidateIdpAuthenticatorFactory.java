@@ -26,6 +26,7 @@ public class ValidateIdpAuthenticatorFactory extends BaseAuthenticatorFactory
 
   public static final String PROVIDER_ID = "ext-auth-validate-idp";
   private static final String IDP_VALIATION_FORM = "idp-validation.ftl";
+  private static final String VALIDATION_MESSAGE_NOTE = "ext-validate-idp-message";
 
   public ValidateIdpAuthenticatorFactory() {
     super(PROVIDER_ID);
@@ -34,12 +35,21 @@ public class ValidateIdpAuthenticatorFactory extends BaseAuthenticatorFactory
   @Override
   public void authenticate(AuthenticationFlowContext context) {
     log.debug("ValidateIdpAuthenticatorFactory.authenticate");
+    String shownMessage = context.getAuthenticationSession().getAuthNote(VALIDATION_MESSAGE_NOTE);
+    if (shownMessage != null) {
+      // The validation result was already shown in this login (e.g. the page was reloaded).
+      // Show it again: the login must not complete from here.
+      context.challenge(context.form().setInfo(shownMessage).createForm(IDP_VALIATION_FORM));
+      return;
+    }
     validateIdp(context);
   }
 
   @Override
   public void action(AuthenticationFlowContext context) {
     log.debug("ValidateIdpAuthenticatorFactory.action");
+    // The validation page is terminal: the login never completes from here.
+    context.cancelLogin();
   }
 
   private void validateIdp(AuthenticationFlowContext context) {
@@ -70,9 +80,10 @@ public class ValidateIdpAuthenticatorFactory extends BaseAuthenticatorFactory
     String email = Optional.ofNullable(brokerContext.getEmail()).orElse("");
     String message = String.format("You logged in as %s %s %s.", firstName, lastName, email);
 
-    // log the user out
-    context.clearUser();
-
+    // Show the result without completing the login. The user is not cleared: since Keycloak
+    // 26.8.3 clearUser() restarts the flow, which would discard the brokered context. The note
+    // keeps the page in place if it is reloaded, instead of continuing the login.
+    context.getAuthenticationSession().setAuthNote(VALIDATION_MESSAGE_NOTE, message);
     context.challenge(context.form().setInfo(message).createForm(IDP_VALIATION_FORM));
   }
 

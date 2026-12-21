@@ -22,6 +22,7 @@ import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.hasProperty;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.oneOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -461,6 +462,162 @@ class OrganizationResourceTest extends AbstractOrganizationTest {
 
     // delete org
     deleteOrganization(id);
+  }
+
+  @Test
+  void testOrganizationKeepsItsDomainsAndAddsAFreeOne() throws IOException {
+    OrganizationRepresentation owner =
+        createOrganization(
+            new OrganizationRepresentation().name("keeper-org").domains(List.of("kept.example")));
+    OrganizationRepresentation neighbour =
+        createOrganization(
+            new OrganizationRepresentation()
+                .name("neighbour-org")
+                .domains(List.of("neighbour.example")));
+    try {
+      owner.domains(List.of("kept.example", "free.example"));
+      Response response = putRequest(owner, owner.getId());
+      assertThat(response.getStatusCode(), is(Status.NO_CONTENT.getStatusCode()));
+
+      OrganizationRepresentation after = readOrganization(owner.getId());
+      assertThat(after.getDomains(), containsInAnyOrder("kept.example", "free.example"));
+    } finally {
+      deleteOrganization(owner.getId());
+      deleteOrganization(neighbour.getId());
+    }
+  }
+
+  /**
+   * A user who may only create organizations cannot create one with a domain another organization
+   * already holds.
+   */
+  @Test
+  void testCreateOrganizationUserCannotUseADomainAnotherOrganizationHolds() throws IOException {
+    OrganizationRepresentation owner =
+        createOrganization(
+            new OrganizationRepresentation()
+                .name("domain-owner")
+                .domains(List.of("claimed.example")));
+    UserRepresentation creator = createUserWithCredentials(keycloak, REALM, "org-creator", "pass");
+    List<String> createdIds = new ArrayList<>();
+    try {
+      grantClientRoles(REALM + "-realm", creator.getId(), "create-organization");
+      Keycloak creatorClient = getKeycloak(REALM, "admin-cli", "org-creator", "pass");
+
+      for (String domain : List.of("claimed.example", "CLAIMED.Example")) {
+        Response response =
+            postRequest(
+                creatorClient,
+                new OrganizationRepresentation().name("claimer-" + domain).domains(List.of(domain)),
+                "");
+        if (response.getStatusCode() == Status.CREATED.getStatusCode()) {
+          String location = response.getHeader("Location");
+          createdIds.add(location.substring(location.lastIndexOf('/') + 1));
+        }
+        assertThat(domain, response.getStatusCode(), is(Status.CONFLICT.getStatusCode()));
+      }
+
+      Response response =
+          postRequest(
+              creatorClient,
+              new OrganizationRepresentation().name("free-org").domains(List.of("free.example")),
+              "");
+      assertThat(response.getStatusCode(), is(Status.CREATED.getStatusCode()));
+      String location = response.getHeader("Location");
+      createdIds.add(location.substring(location.lastIndexOf('/') + 1));
+    } finally {
+      deleteUser(keycloak, REALM, creator.getId());
+      createdIds.forEach(
+          id -> {
+            try {
+              deleteOrganization(id);
+            } catch (Exception e) {
+              throw new IllegalStateException(e);
+            }
+          });
+      deleteOrganization(owner.getId());
+    }
+  }
+
+  /**
+   * A realm admin with manage-organizations may give several organizations the same domain on
+   * purpose, and the admin of an organization that shares a domain can still update it.
+   */
+  @Test
+  void testRealmAdminCanShareADomainBetweenOrganizations() throws IOException {
+    OrganizationRepresentation owner =
+        createOrganization(
+            new OrganizationRepresentation().name("owner-org").domains(List.of("shared.example")));
+    OrganizationRepresentation created =
+        createOrganization(
+            new OrganizationRepresentation().name("second-org").domains(List.of("shared.example")));
+    OrganizationRepresentation other =
+        createOrganization(
+            new OrganizationRepresentation().name("other-org").domains(List.of("other.example")));
+    UserRepresentation otherAdmin =
+        createUserWithCredentials(keycloak, REALM, "other-org-admin", "pass");
+    try {
+      assertThat(
+          readOrganization(created.getId()).getDomains(), containsInAnyOrder("shared.example"));
+
+      other.domains(List.of("other.example", "shared.example"));
+      Response response = putRequest(other, other.getId());
+      assertThat(response.getStatusCode(), is(Status.NO_CONTENT.getStatusCode()));
+      assertThat(
+          readOrganization(other.getId()).getDomains(),
+          containsInAnyOrder("other.example", "shared.example"));
+
+      response = putRequest("foo", other.getId(), "members", otherAdmin.getId());
+      assertThat(response.getStatusCode(), is(Status.CREATED.getStatusCode()));
+      for (String role : OrganizationAdminAuth.DEFAULT_ORG_ROLES) {
+        grantUserRole(other.getId(), role, otherAdmin.getId());
+      }
+      Keycloak otherAdminClient = getKeycloak(REALM, "admin-cli", "other-org-admin", "pass");
+      other.displayName("Other organization");
+      response = putRequest(otherAdminClient, other, other.getId());
+      assertThat(response.getStatusCode(), is(Status.NO_CONTENT.getStatusCode()));
+    } finally {
+      deleteUser(keycloak, REALM, otherAdmin.getId());
+      deleteOrganization(other.getId());
+      deleteOrganization(created.getId());
+      deleteOrganization(owner.getId());
+    }
+  }
+
+  /**
+   * The admin of one organization cannot add a domain that already belongs to another
+   * organization.
+   */
+  @Test
+  void testOrgAdminCannotAddTheDomainOfAnotherOrganization() throws IOException {
+    OrganizationRepresentation otherOrg =
+        createOrganization(
+            new OrganizationRepresentation().name("other-org").domains(List.of("other.example")));
+    OrganizationRepresentation ownOrg =
+        createOrganization(
+            new OrganizationRepresentation().name("own-org").domains(List.of("own.example")));
+    UserRepresentation orgAdmin = createUserWithCredentials(keycloak, REALM, "org-admin", "pass");
+    try {
+      Response response = putRequest("foo", ownOrg.getId(), "members", orgAdmin.getId());
+      assertThat(response.getStatusCode(), is(Status.CREATED.getStatusCode()));
+      for (String role : OrganizationAdminAuth.DEFAULT_ORG_ROLES) {
+        grantUserRole(ownOrg.getId(), role, orgAdmin.getId());
+      }
+      Keycloak orgAdminClient = getKeycloak(REALM, "admin-cli", "org-admin", "pass");
+
+      ownOrg.domains(List.of("own.example", "other.example"));
+      response = putRequest(orgAdminClient, ownOrg, ownOrg.getId());
+      assertThat(response.getStatusCode(), is(Status.CONFLICT.getStatusCode()));
+
+      response = getRequest(orgAdminClient, ownOrg.getId());
+      OrganizationRepresentation after =
+          objectMapper().readValue(response.getBody().asString(), new TypeReference<>() {});
+      assertThat(after.getDomains().contains("other.example"), is(false));
+    } finally {
+      deleteUser(keycloak, REALM, orgAdmin.getId());
+      deleteOrganization(ownOrg.getId());
+      deleteOrganization(otherOrg.getId());
+    }
   }
 
   @Test
@@ -2667,6 +2824,55 @@ class OrganizationResourceTest extends AbstractOrganizationTest {
   }
 
   @Test
+  void testMembersCountAndListLeaveOutServiceAccounts() throws IOException {
+    OrganizationRepresentation org = createDefaultOrg();
+    String id = org.getId();
+
+    UserRepresentation user = createUser(keycloak, REALM, "janedoe");
+    assertThat(
+        putRequest("foo", id, "members", user.getId()).getStatusCode(),
+        is(Status.CREATED.getStatusCode()));
+
+    // a confidential client's service-account user, made a member of the org (as an API
+    // credential is)
+    String saClientId = "members-count-sa";
+    ClientRepresentation sa = new ClientRepresentation();
+    sa.setClientId(saClientId);
+    sa.setProtocol("openid-connect");
+    sa.setPublicClient(false);
+    sa.setServiceAccountsEnabled(true);
+    sa.setStandardFlowEnabled(false);
+    try (jakarta.ws.rs.core.Response created = keycloak.realm(REALM).clients().create(sa)) {
+      assertThat(created.getStatus(), is(Status.CREATED.getStatusCode()));
+    }
+    String saUuid = keycloak.realm(REALM).clients().findByClientId(saClientId).get(0).getId();
+    try {
+      String saUserId = keycloak.realm(REALM).clients().get(saUuid).getServiceAccountUser().getId();
+      assertThat(
+          putRequest("foo", id, "members", saUserId).getStatusCode(),
+          is(Status.CREATED.getStatusCode()));
+
+      for (String query : new String[] {"", "?excludeAdminAccounts=true"}) {
+        Response response = getRequest(id, "members" + query);
+        assertThat(response.statusCode(), is(Status.OK.getStatusCode()));
+        List<UserRepresentation> members =
+            objectMapper().readValue(response.getBody().asString(), new TypeReference<>() {});
+        assertThat(
+            members.stream().map(UserRepresentation::getId).toList(), not(hasItem(saUserId)));
+
+        response = getRequest(id, "members", "count" + query);
+        assertThat(response.statusCode(), is(Status.OK.getStatusCode()));
+        Long count = objectMapper().readValue(response.getBody().asString(), Long.class);
+        assertThat(count, is((long) members.size()));
+      }
+    } finally {
+      keycloak.realm(REALM).clients().get(saUuid).remove();
+      deleteOrganization(id);
+      deleteUser(keycloak, REALM, user.getId());
+    }
+  }
+
+  @Test
   void testGetUserByRoleExcludeAdmin() throws IOException {
     var org = createDefaultOrg();
     var id = org.getId();
@@ -3004,5 +3210,11 @@ class OrganizationResourceTest extends AbstractOrganizationTest {
       orgIds.forEach(this::deleteOrganization);
       deleteUser(keycloak, REALM, user.getId());
     }
+  }
+
+  private OrganizationRepresentation readOrganization(String id) throws IOException {
+    Response response = getRequest(id);
+    assertThat(response.getStatusCode(), is(Status.OK.getStatusCode()));
+    return objectMapper().readValue(response.getBody().asString(), new TypeReference<>() {});
   }
 }

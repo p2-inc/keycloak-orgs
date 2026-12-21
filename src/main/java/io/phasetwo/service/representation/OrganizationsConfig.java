@@ -24,6 +24,14 @@ public class OrganizationsConfig {
   @JsonProperty("scimEnabled")
   private boolean scimEnabled = false;
 
+  /**
+   * Whether {@code PUT /users/switch-organization} may return tokens. Deprecated behavior: set to
+   * {@code false} to opt into the next major version's behavior now (always {@code 204}). Nullable
+   * so that a config update that leaves the field out keeps the realm's current setting.
+   */
+  @JsonProperty("switchOrganizationTokensEnabled")
+  private Boolean switchOrganizationTokens = null;
+
   public boolean isCreateAdminUser() {
     return createAdminUser;
   }
@@ -78,5 +86,13 @@ public class OrganizationsConfig {
 
   public void setScimEnabled(boolean scimEnabled) {
     this.scimEnabled = scimEnabled;
+  }
+
+  public Boolean getSwitchOrganizationTokens() {
+    return switchOrganizationTokens;
+  }
+
+  public void setSwitchOrganizationTokens(Boolean switchOrganizationTokens) {
+    this.switchOrganizationTokens = switchOrganizationTokens;
   }
 }

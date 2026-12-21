@@ -15,6 +15,7 @@ import io.phasetwo.service.model.OrganizationModel;
 import io.phasetwo.service.representation.LinkIdp;
 import io.phasetwo.service.util.IdentityProviders;
 import io.phasetwo.service.util.IdpInitiatedClients;
+import io.phasetwo.service.util.OutboundTargets;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.GET;
@@ -35,6 +36,7 @@ import java.util.stream.Stream;
 import lombok.extern.jbosslog.JBossLog;
 import org.keycloak.client.clienttype.ClientTypeException;
 import org.keycloak.events.admin.OperationType;
+import org.keycloak.models.AuthenticationFlowModel;
 import org.keycloak.models.ClientModel;
 import org.keycloak.models.IdentityProviderModel;
 import org.keycloak.models.ModelDuplicateException;
@@ -185,6 +187,29 @@ public class IdentityProvidersResource extends OrganizationAdminResource {
       throw new NotAuthorizedException(
           String.format(
               "Insufficient permission to create identity providers for %s", organization.getId()));
+    }
+
+    // The owning organization(s) are assigned server-side from the caller's organization (see
+    // idpDefaults). Ignore any home.idp.discovery.org / .shared supplied in the request body so
+    // ownership cannot be set to another organization: with shared IdPs enabled,
+    // addMultiOrganization would otherwise keep a client-supplied owner id and only append the
+    // caller's org.
+    if (representation.getConfig() != null) {
+      representation.getConfig().remove(ORG_OWNER_CONFIG_KEY);
+      representation.getConfig().remove(ORG_SHARED_IDP_KEY);
+    }
+
+    // A delegated organization admin does not control the broker login flows. Pin first-broker
+    // login to the realm default (or none, when the realm has no default), so a delegated admin
+    // cannot supply an arbitrary (e.g. auto-link) first-broker flow. Drop any requested post-broker
+    // flow: idpDefaults only falls back to the organization flow when none is given, and keeps any
+    // other value (including a blank one, which removes the post-broker flow). A realm admin
+    // (manage-organizations) keeps control of both.
+    if (!auth.hasManageOrgs()) {
+      AuthenticationFlowModel realmFirstBrokerFlow = realm.getFirstBrokerLoginFlow();
+      representation.setFirstBrokerLoginFlowAlias(
+          realmFirstBrokerFlow != null ? realmFirstBrokerFlow.getAlias() : null);
+      representation.setPostBrokerLoginFlowAlias(null);
     }
 
     idpDefaults(representation, Optional.of(linkFromRep(representation)));
@@ -340,6 +365,15 @@ public class IdentityProvidersResource extends OrganizationAdminResource {
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
   public Map<String, String> importConfig(Map<String, Object> data) throws IOException {
+    // A delegated org admin must not be able to make the server fetch an arbitrary internal URL
+    // (SSRF). A full realm admin is trusted. Only the from-url import path makes an outbound
+    // request.
+    if (!auth.hasManageOrgs()
+        && data != null
+        && data.get("fromUrl") instanceof String fromUrl
+        && !fromUrl.isBlank()) {
+      OutboundTargets.requirePublicTarget(fromUrl, Set.of("http", "https"));
+    }
     return getIdpResource().importFrom(data);
   }
 
@@ -368,6 +402,19 @@ public class IdentityProvidersResource extends OrganizationAdminResource {
   @POST
   @Consumes(MediaType.APPLICATION_JSON)
   public Response testLDAPConnection(TestLdapConnectionRepresentation config) {
+    // Testing an LDAP connection makes the server open a caller-chosen socket; it must require
+    // manage-identity-providers, not merely view, and a delegated org admin must not be able to aim
+    // it at internal hosts (SSRF / port scan).
+    if (!auth.hasManageOrgs() && !auth.hasOrgManageIdentityProviders(organization)) {
+      throw new NotAuthorizedException(
+          String.format(
+              "Insufficient permission to test LDAP connections for %s", organization.getId()));
+    }
+    if (!auth.hasManageOrgs()
+        && config != null
+        && !Strings.isNullOrEmpty(config.getConnectionUrl())) {
+      OutboundTargets.requirePublicTarget(config.getConnectionUrl(), Set.of("ldap", "ldaps"));
+    }
     try {
       LDAPServerCapabilitiesManager.testLDAP(config, session, realm);
       return Response.noContent().build();

@@ -27,7 +27,9 @@ import java.util.Objects;
   @NamedQuery(
       name = "getOrganizationMembersCount",
       query =
-          "SELECT COUNT(m) FROM OrganizationMemberEntity m WHERE m.organization = :organization"),
+          "SELECT COUNT(m) FROM OrganizationMemberEntity m WHERE m.organization = :organization"
+              + " AND m.userId NOT IN "
+              + " (SELECT u.id FROM UserEntity u WHERE u.serviceAccountClientLink IS NOT NULL)"),
   @NamedQuery(
       name = "getOrganizationMembers",
       query =
@@ -36,6 +38,8 @@ import java.util.Objects;
       name = "getOrganizationMembersCountExcludeAdmin",
       query =
           "SELECT COUNT(m) FROM OrganizationMemberEntity m WHERE m.organization = :organization"
+              + " AND m.userId NOT IN "
+              + " (SELECT u.id FROM UserEntity u WHERE u.serviceAccountClientLink IS NOT NULL)"
               + " AND m.userId NOT IN "
               + " (SELECT u.id FROM UserEntity u WHERE u.username LIKE 'org-admin-%' AND LENGTH(u.username) = 46)"),
   @NamedQuery(

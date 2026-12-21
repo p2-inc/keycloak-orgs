@@ -17,7 +17,10 @@ import org.keycloak.authentication.authenticators.browser.AbstractUsernameFormAu
 import org.keycloak.events.Details;
 import org.keycloak.events.Errors;
 import org.keycloak.forms.login.LoginFormsProvider;
-import org.keycloak.models.*;
+import org.keycloak.models.AuthenticationExecutionModel;
+import org.keycloak.models.AuthenticatorConfigModel;
+import org.keycloak.models.ModelDuplicateException;
+import org.keycloak.models.UserModel;
 import org.keycloak.models.utils.KeycloakModelUtils;
 import org.keycloak.protocol.oidc.OIDCLoginProtocol;
 import org.keycloak.services.managers.AuthenticationManager;
@@ -79,8 +82,6 @@ class UsernameNoteAuthenticator extends AbstractUsernameFormAuthenticator
 
   private String setUserInContext(
       AuthenticationFlowContext context, MultivaluedMap<String, String> inputData) {
-    context.clearUser();
-
     String username = inputData.getFirst(AuthenticationManager.FORM_USERNAME);
 
     if (username != null) {
@@ -105,19 +106,14 @@ class UsernameNoteAuthenticator extends AbstractUsernameFormAuthenticator
     }
 
     context.getEvent().detail(Details.USERNAME, username);
-    context
-        .getAuthenticationSession()
-        .setAuthNote(AbstractUsernameFormAuthenticator.ATTEMPTED_USERNAME, username);
-    context.getAuthenticationSession().setClientNote(LOGIN_HINT_PARAM, username);
 
     if (isSetUserInContext(context.getAuthenticatorConfig())) {
       try {
         UserModel user =
             KeycloakModelUtils.findUserByNameOrEmail(
                 context.getSession(), context.getRealm(), username);
-        if (user != null) {
-          log.debugf("Setting user '%s' in context", user.getId());
-          context.setUser(user);
+        if (!AuthenticationUsers.selectUser(context, user, username)) {
+          return null;
         }
       } catch (ModelDuplicateException e) {
         log.warnf(
@@ -126,6 +122,11 @@ class UsernameNoteAuthenticator extends AbstractUsernameFormAuthenticator
             username);
       }
     }
+
+    context
+        .getAuthenticationSession()
+        .setAuthNote(AbstractUsernameFormAuthenticator.ATTEMPTED_USERNAME, username);
+    context.getAuthenticationSession().setClientNote(LOGIN_HINT_PARAM, username);
 
     return username;
   }
