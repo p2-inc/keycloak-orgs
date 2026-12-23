@@ -8,6 +8,7 @@ import io.phasetwo.service.model.jpa.entity.OrganizationRoleEntity;
 import io.phasetwo.service.model.jpa.entity.UserOrganizationRoleMappingEntity;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
+import java.util.Date;
 import java.util.Objects;
 import java.util.stream.Stream;
 import org.jboss.logging.Logger;
@@ -112,6 +113,7 @@ public class OrganizationRoleAdapter
     // owning side of the association, so em.persist above fully writes the row. Adding to the
     // inverse collection only syncs it in memory, and doing so initializes the LAZY collection,
     // reading every user mapping of the role.
+    MembershipEventPublisher.roleGranted(session, realm, org, user, role.getName());
   }
 
   @Override
@@ -123,12 +125,19 @@ public class OrganizationRoleAdapter
       }
       em.remove(e);
       em.flush();
+      MembershipEventPublisher.roleRevoked(session, realm, org, user, role.getName());
     }
   }
 
   @Override
   public boolean hasRole(UserModel user) {
     return (getByUser(user) != null);
+  }
+
+  @Override
+  public Date getGrantedAt(UserModel user) {
+    UserOrganizationRoleMappingEntity e = getByUser(user);
+    return e == null ? null : e.getCreatedAt();
   }
 
   UserOrganizationRoleMappingEntity getByUser(UserModel user) {

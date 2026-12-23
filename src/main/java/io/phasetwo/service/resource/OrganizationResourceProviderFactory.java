@@ -17,6 +17,7 @@ import io.phasetwo.service.model.OrganizationProvider;
 import io.phasetwo.service.model.OrganizationRoleModel;
 import io.phasetwo.service.util.IdentityProviders;
 import io.phasetwo.service.util.IdpInitiatedClientPairing;
+import io.phasetwo.service.util.MembershipEvents;
 import java.util.Map;
 import lombok.extern.jbosslog.JBossLog;
 import org.keycloak.Config;
@@ -39,6 +40,9 @@ import org.keycloak.services.resource.RealmResourceProviderFactory;
 public class OrganizationResourceProviderFactory implements RealmResourceProviderFactory {
 
   public static final String ID = "orgs";
+
+  /** Followed by the ID of the organization, in lowercase. */
+  public static final String DEFAULT_ADMIN_USERNAME_PREFIX = "org-admin-";
 
   @Override
   public String getId() {
@@ -219,17 +223,21 @@ public class OrganizationResourceProviderFactory implements RealmResourceProvide
 
   private void userRemoved(UserModel.UserRemovedEvent event) {
     OrganizationProvider orgs = event.getKeycloakSession().getProvider(OrganizationProvider.class);
-    orgs.getUserOrganizationsStream(event.getRealm(), event.getUser())
-        .forEach(
-            org -> {
-              try {
-                org.revokeMembership(event.getUser());
-                org.getRolesByUserStream(event.getUser())
-                    .forEach(r -> r.revokeRole(event.getUser()));
-              } catch (Exception e) {
-                log.warn("error removing user from org", e);
-              }
-            });
+    // Without this, the workflow engine could create state for a user who no longer exists.
+    MembershipEvents.runSuppressed(
+        event.getKeycloakSession(),
+        () ->
+            orgs.getUserOrganizationsStream(event.getRealm(), event.getUser())
+                .forEach(
+                    org -> {
+                      try {
+                        org.revokeMembership(event.getUser());
+                        org.getRolesByUserStream(event.getUser())
+                            .forEach(r -> r.revokeRole(event.getUser()));
+                      } catch (Exception e) {
+                        log.warn("error removing user from org", e);
+                      }
+                    }));
   }
 
   private void organizationCreation(OrganizationModel.OrganizationCreationEvent event) {
@@ -311,7 +319,14 @@ public class OrganizationResourceProviderFactory implements RealmResourceProvide
     }
   }
 
+  /**
+   * The username of the default admin of an organization. In lowercase, because Keycloak stores
+   * usernames in lowercase and an organization can have a custom ID with uppercase letters.
+   *
+   * @param org the organization
+   * @return the username, as Keycloak stores it
+   */
   public static String getDefaultAdminUsername(OrganizationModel org) {
-    return String.format("org-admin-%s", org.getId());
+    return DEFAULT_ADMIN_USERNAME_PREFIX + org.getId().toLowerCase();
   }
 }
