@@ -9,7 +9,6 @@ import static org.hamcrest.Matchers.is;
 import java.io.IOException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import org.keycloak.representations.idm.ClientRepresentation;
 
 class MembershipModelEventsTest extends AbstractWorkflowTest {
 
@@ -93,13 +92,7 @@ class MembershipModelEventsTest extends AbstractWorkflowTest {
   void defaultAdminAndServiceAccountsPublishNothing() throws IOException {
     String org = createOrg("acme");
 
-    ClientRepresentation client = new ClientRepresentation();
-    client.setClientId("robot");
-    client.setServiceAccountsEnabled(true);
-    client.setPublicClient(false);
-    keycloak.realm(realm).clients().create(client).close();
-    String clientId = keycloak.realm(realm).clients().findByClientId("robot").getFirst().getId();
-    String robot = keycloak.realm(realm).clients().get(clientId).getServiceAccountUser().getId();
+    String robot = createServiceAccount("robot");
     addMember(org, robot);
     grantRole(org, "view-members", robot);
 

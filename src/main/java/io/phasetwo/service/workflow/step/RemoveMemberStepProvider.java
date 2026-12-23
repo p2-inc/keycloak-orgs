@@ -1,5 +1,6 @@
 package io.phasetwo.service.workflow.step;
 
+import io.phasetwo.service.model.OrganizationMemberModel;
 import io.phasetwo.service.model.OrganizationModel;
 import io.phasetwo.service.util.Memberships;
 import org.keycloak.component.ComponentModel;
@@ -15,6 +16,9 @@ public class RemoveMemberStepProvider extends AbstractOrganizationStepProvider {
 
   @Override
   void run(OrganizationModel org, UserModel user) {
-    Memberships.removeMember(session, realm(), org, user);
+    OrganizationMemberModel membership = org.getMembershipDetails(user);
+    if (membership != null && isHeldLongEnough(membership.getCreatedAt())) {
+      Memberships.removeMember(session, realm(), org, user);
+    }
   }
 }

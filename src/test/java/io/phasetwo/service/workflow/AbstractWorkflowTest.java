@@ -29,6 +29,13 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -41,6 +48,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.keycloak.admin.client.Keycloak;
+import org.keycloak.representations.idm.ClientRepresentation;
 import org.keycloak.representations.idm.RealmRepresentation;
 import org.keycloak.representations.idm.UserRepresentation;
 import org.keycloak.services.resource.RealmResourceProviderFactory;
@@ -234,6 +242,61 @@ abstract class AbstractWorkflowTest {
     var request = orgsRequest().body(toJsonString(body));
     if (triggerWorkflows != null) request.queryParam("triggerWorkflows", triggerWorkflows);
     assertStatus(request.post("import"), 200);
+  }
+
+  /** Creates a client with a service account, and returns the user ID of that account. */
+  String createServiceAccount(String clientId) {
+    ClientRepresentation client = new ClientRepresentation();
+    client.setClientId(clientId);
+    client.setServiceAccountsEnabled(true);
+    client.setPublicClient(false);
+    var clients = keycloak.realm(realm).clients();
+    clients.create(client).close();
+    String id = clients.findByClientId(clientId).getFirst().getId();
+    return clients.get(id).getServiceAccountUser().getId();
+  }
+
+  String defaultAdmin(String orgId) {
+    return keycloak
+        .realm(realm)
+        .users()
+        .searchByUsername("org-admin-" + orgId, true)
+        .getFirst()
+        .getId();
+  }
+
+  /** Changes when a user became a member, in the database. A null age removes the time. */
+  static void setMemberAge(String orgId, String userId, Duration age) throws SQLException {
+    setCreatedAt(
+        "UPDATE organization_member SET created_at = ? WHERE organization_id = ? AND user_id = ?",
+        age,
+        orgId,
+        userId);
+  }
+
+  /** Changes when a role was granted, in the database. A null age removes the time. */
+  static void setRoleAge(String orgId, String role, String userId, Duration age)
+      throws SQLException {
+    setCreatedAt(
+        "UPDATE user_organization_role_mapping SET created_at = ? WHERE role_id ="
+            + " (SELECT id FROM organization_role WHERE organization_id = ? AND name = ?)"
+            + " AND user_id = ?",
+        age,
+        orgId,
+        role,
+        userId);
+  }
+
+  private static void setCreatedAt(String sql, Duration age, String... parameters)
+      throws SQLException {
+    try (Connection connection =
+            DriverManager.getConnection(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+        PreparedStatement statement = connection.prepareStatement(sql)) {
+      statement.setTimestamp(1, age == null ? null : Timestamp.from(Instant.now().minus(age)));
+      for (int i = 0; i < parameters.length; i++) statement.setString(i + 2, parameters[i]);
+      assertThat("rows changed", statement.executeUpdate(), is(1));
+    }
   }
 
   // recorded events

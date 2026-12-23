@@ -23,6 +23,7 @@ public class IsMemberConditionProviderFactory
         session,
         parameter == null
             ? WorkflowReferences.ANY_ORGANIZATION
-            : WorkflowReferences.parseOrganization(parameter));
+            : WorkflowReferences.parseOrganization(parameter),
+        null);
   }
 }

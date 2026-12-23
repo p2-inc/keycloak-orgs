@@ -5,15 +5,16 @@ import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import java.time.Duration;
 import java.util.List;
 import org.keycloak.models.KeycloakSession;
 
-/** True when the user is a member of the organization. */
+/** True when the user is a member of the organization, optionally for a minimum time. */
 public class MembershipConditionProvider
     extends AbstractOrganizationConditionProvider<OrganizationMemberEntity> {
 
-  MembershipConditionProvider(KeycloakSession session, String organization) {
-    super(session, OrganizationMemberEntity.class, organization);
+  MembershipConditionProvider(KeycloakSession session, String organization, Duration heldFor) {
+    super(session, OrganizationMemberEntity.class, organization, heldFor);
   }
 
   @Override

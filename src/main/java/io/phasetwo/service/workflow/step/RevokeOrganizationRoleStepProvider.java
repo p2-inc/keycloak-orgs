@@ -14,6 +14,11 @@ public class RevokeOrganizationRoleStepProvider extends AbstractOrganizationStep
 
   @Override
   void run(OrganizationModel org, UserModel user) {
-    forEachRole(org, user, role -> role.revokeRole(user));
+    forEachRole(
+        org,
+        user,
+        role -> {
+          if (isHeldLongEnough(role.getGrantedAt(user))) role.revokeRole(user);
+        });
   }
 }

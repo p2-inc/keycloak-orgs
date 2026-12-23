@@ -31,4 +31,9 @@ public class RemoveMemberStepProviderFactory
   boolean allowsAnyOrganization() {
     return true;
   }
+
+  @Override
+  void validateSettings(ComponentModel step) {
+    validateHeldFor(step);
+  }
 }

@@ -1,5 +1,6 @@
 package io.phasetwo.service.workflow.step;
 
+import static io.phasetwo.service.workflow.step.AbstractOrganizationStepProvider.CONFIG_HELD_FOR;
 import static io.phasetwo.service.workflow.step.AbstractOrganizationStepProvider.CONFIG_ORGANIZATION;
 import static io.phasetwo.service.workflow.step.AbstractOrganizationStepProvider.CONFIG_ROLE;
 
@@ -12,6 +13,7 @@ import org.keycloak.component.ComponentValidationException;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.workflow.ResourceType;
+import org.keycloak.models.workflow.WorkflowInvalidStateException;
 import org.keycloak.models.workflow.WorkflowStepProvider;
 import org.keycloak.models.workflow.WorkflowStepProviderFactory;
 import org.keycloak.representations.workflows.WorkflowConstants;
@@ -41,6 +43,17 @@ abstract class AbstractOrganizationStepProviderFactory<P extends AbstractOrganiz
       throws ComponentValidationException {
     validateOrganization(realm, step);
     validateSettings(step);
+  }
+
+  static void validateHeldFor(ComponentModel step) {
+    String heldFor = step.get(CONFIG_HELD_FOR);
+    if (heldFor == null) return;
+    try {
+      WorkflowReferences.parseDuration(heldFor);
+    } catch (WorkflowInvalidStateException e) {
+      throw new ComponentValidationException(
+          "Invalid held-for in " + step.getProviderId() + ". " + e.getMessage());
+    }
   }
 
   static void requireRole(ComponentModel step) {

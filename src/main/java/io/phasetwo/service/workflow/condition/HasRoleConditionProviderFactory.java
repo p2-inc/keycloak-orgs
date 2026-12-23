@@ -19,6 +19,6 @@ public class HasRoleConditionProviderFactory
 
   @Override
   public RoleConditionProvider create(KeycloakSession session, String parameter) {
-    return new RoleConditionProvider(session, WorkflowReferences.parseRole(parameter));
+    return new RoleConditionProvider(session, WorkflowReferences.parseRole(parameter), null);
   }
 }

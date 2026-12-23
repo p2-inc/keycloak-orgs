@@ -7,6 +7,8 @@ import io.phasetwo.service.model.OrganizationRoleModel;
 import io.phasetwo.service.util.Memberships;
 import io.phasetwo.service.workflow.OrganizationResolver;
 import io.phasetwo.service.workflow.WorkflowReferences;
+import java.time.Duration;
+import java.util.Date;
 import java.util.List;
 import java.util.function.Consumer;
 import org.jboss.logging.Logger;
@@ -30,6 +32,7 @@ abstract class AbstractOrganizationStepProvider implements WorkflowStepProvider 
 
   static final String CONFIG_ORGANIZATION = "organization";
   static final String CONFIG_ROLE = "role";
+  static final String CONFIG_HELD_FOR = "held-for";
 
   private static final Logger log = Logger.getLogger(AbstractOrganizationStepProvider.class);
 
@@ -74,6 +77,17 @@ abstract class AbstractOrganizationStepProvider implements WorkflowStepProvider 
         action.accept(role);
       }
     }
+  }
+
+  /**
+   * Whether a membership or role is old enough for the {@code held-for} setting of the step. Always
+   * true without that setting. With it, never true if the start is not known.
+   */
+  boolean isHeldLongEnough(Date start) {
+    String configured = model.get(CONFIG_HELD_FOR);
+    if (configured == null) return true;
+    Duration heldFor = WorkflowReferences.parseDuration(configured);
+    return start != null && !start.toInstant().isAfter(WorkflowReferences.startedBy(heldFor));
   }
 
   void warn(String organization, UserModel user, String problem) {

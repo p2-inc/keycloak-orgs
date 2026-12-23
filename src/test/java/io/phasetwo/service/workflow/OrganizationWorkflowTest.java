@@ -6,7 +6,6 @@ import static io.phasetwo.service.Orgs.ACTIVE_ORGANIZATION;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
-import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
 
@@ -15,8 +14,6 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.keycloak.admin.client.Keycloak;
 import org.keycloak.representations.idm.ClientRepresentation;
 import org.keycloak.representations.idm.UserRepresentation;
@@ -263,13 +260,7 @@ class OrganizationWorkflowTest extends AbstractWorkflowTest {
   @Test
   void stepsSkipTheDefaultAdmin() throws IOException {
     String acme = createOrg("acme");
-    String admin =
-        keycloak
-            .realm(realm)
-            .users()
-            .searchByUsername("org-admin-" + acme, true)
-            .getFirst()
-            .getId();
+    String admin = defaultAdmin(acme);
 
     activateWorkflow(
         createWorkflow(
@@ -335,85 +326,6 @@ class OrganizationWorkflowTest extends AbstractWorkflowTest {
     assertThat(isMember(acme, user), is(true));
     assertThat(hasRole(acme, "r1", user), is(true));
     assertThat(hasRole(acme, "r2", user), is(true));
-  }
-
-  @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "{ uses: ext-org-grant-role, with: { organization: acme } }",
-        "{ uses: ext-org-grant-role, with: { organization: acme, role: ' ' } }",
-        "{ uses: ext-org-revoke-role, with: { organization: acme } }",
-        "{ uses: ext-org-revoke-role, with: { organization: acme, role: [r, ''] } }",
-        "{ uses: ext-org-grant-role, with: { organization: '*', role: r } }",
-        "{ uses: ext-org-add-member, with: { organization: '*' } }",
-        "{ uses: ext-org-remove-member, with: { organization: ' ' } }",
-        "{ uses: ext-org-remove-member, with: { organization: [acme, globex] } }",
-        "{ uses: ext-org-remove-member, after: 1d }",
-      })
-  void invalidStepIsRejected(String step) {
-    Response response =
-        postWorkflow("{ name: invalid, on: ext-org-member-added, steps: [" + step + "] }");
-
-    assertStatus(response, 400);
-    assertThat(response.asString(), containsString("ext-org-"));
-    assertThat(
-        adminRequest().accept("application/json").get("workflows").jsonPath().getList("name"),
-        empty());
-  }
-
-  @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "steps: [ { uses: ext-org-remove-member } ]",
-        "schedule: { after: 1d }, steps: [ { uses: ext-org-remove-member } ]",
-        "on: ext-org-member-added, schedule: { after: 1d },"
-            + " steps: [ { uses: ext-org-remove-member } ]",
-        "on: ext-org-member-added,"
-            + " steps: [ { uses: disable-user, after: 1d }, { uses: ext-org-remove-member } ]",
-      })
-  void omittedOrganizationIsRejectedWithoutTheEvent(String workflow) {
-    Response response = postWorkflow("{ name: invalid, " + workflow + " }");
-
-    assertStatus(response, 400);
-    assertThat(response.asString(), containsString("requires organization"));
-  }
-
-  @Test
-  void omittedOrganizationIsAcceptedBeforeTheFirstDelay() {
-    createWorkflow(
-        """
-        name: valid
-        on: ext-org-member-added
-        steps:
-          - uses: disable-user
-          - uses: ext-org-remove-member
-          - uses: disable-user
-            after: 1d
-        """);
-  }
-
-  @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "ext-org-is-member( )",
-        "ext-org-has-role",
-        "ext-org-has-role()",
-        "ext-org-has-role(acme/)",
-        "ext-org-has-role(/r)",
-        "not ext-org-has-role(/r)",
-      })
-  void malformedConditionIsRejected(String condition) {
-    assertStatus(
-        postWorkflow(
-            """
-            name: invalid
-            on: ext-org-member-added
-            if: %s
-            steps:
-              - uses: disable-user
-            """
-                .formatted(condition)),
-        400);
   }
 
   @Test

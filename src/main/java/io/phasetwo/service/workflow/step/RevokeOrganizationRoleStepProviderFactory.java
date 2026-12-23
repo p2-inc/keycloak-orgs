@@ -35,5 +35,6 @@ public class RevokeOrganizationRoleStepProviderFactory
   @Override
   void validateSettings(ComponentModel step) {
     requireRole(step);
+    validateHeldFor(step);
   }
 }
