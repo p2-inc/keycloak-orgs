@@ -1,21 +1,28 @@
 package io.phasetwo.service.resource;
 
-import static io.phasetwo.service.Orgs.ACTIVE_ORGANIZATION;
-import static io.phasetwo.service.resource.OrganizationResourceType.*;
+import static io.phasetwo.service.resource.OrganizationResourceType.ORGANIZATION_MEMBERSHIP;
 import static org.keycloak.events.EventType.UPDATE_PROFILE;
-import static org.keycloak.models.utils.ModelToRepresentation.*;
+import static org.keycloak.models.utils.ModelToRepresentation.toBriefRepresentation;
 
-import com.google.common.base.Strings;
 import io.phasetwo.service.model.OrganizationMemberModel;
 import io.phasetwo.service.model.OrganizationModel;
 import io.phasetwo.service.representation.OrganizationMemberAttribute;
 import io.phasetwo.service.representation.UserWithOrgs;
-import io.phasetwo.service.util.ActiveOrganization;
+import io.phasetwo.service.util.Memberships;
 import jakarta.validation.Valid;
-import jakarta.ws.rs.*;
+import jakarta.ws.rs.BadRequestException;
+import jakarta.ws.rs.DELETE;
+import jakarta.ws.rs.ForbiddenException;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.NotAuthorizedException;
+import jakarta.ws.rs.NotFoundException;
+import jakarta.ws.rs.PUT;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -140,31 +147,24 @@ public class MembersResource extends OrganizationAdminResource {
 
     log.debugf("Remove member %s from %s %s", userId, realm.getName(), organization.getId());
     UserModel member = session.users().getUserById(realm, userId);
-    if (!Strings.isNullOrEmpty(member.getUsername())
-        && member
-            .getUsername()
-            .equals(OrganizationResourceProviderFactory.getDefaultAdminUsername(organization))) {
+    if (Memberships.isDefaultAdmin(organization, member)) {
       throw new ForbiddenException("Cannot remove default organization user.");
     }
 
-    if (!organization.hasMembership(member)) throw new NotFoundException();
+    Memberships.RemovalResult result =
+        Memberships.removeMember(session, realm, organization, member);
+    if (!result.removed()) throw new NotFoundException();
 
-    ActiveOrganization activeOrganizationUtil =
-        ActiveOrganization.fromContext(session, realm, member);
-    if (activeOrganizationUtil.isValid()
-        && activeOrganizationUtil.isCurrentActiveOrganization(organization.getId())) {
-      member.setAttribute(ACTIVE_ORGANIZATION, new ArrayList<>());
+    result
+        .clearedActiveOrganizationId()
+        .ifPresent(
+            organizationId ->
+                new EventBuilder(realm, session, connection)
+                    .event(UPDATE_PROFILE)
+                    .user(user)
+                    .detail("removed_active_organization_id", organizationId)
+                    .success());
 
-      EventBuilder event = new EventBuilder(realm, session, connection);
-      event
-          .event(UPDATE_PROFILE)
-          .user(user)
-          .detail(
-              "removed_active_organization_id", activeOrganizationUtil.getOrganization().getId())
-          .success();
-    }
-
-    organization.revokeMembership(member);
     adminEvent
         .resource(ORGANIZATION_MEMBERSHIP.name())
         .operation(OperationType.DELETE)

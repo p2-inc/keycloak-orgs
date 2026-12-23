@@ -17,6 +17,7 @@ import io.phasetwo.service.model.OrganizationProvider;
 import io.phasetwo.service.model.OrganizationRoleModel;
 import io.phasetwo.service.util.IdentityProviders;
 import io.phasetwo.service.util.IdpInitiatedClientPairing;
+import io.phasetwo.service.util.MembershipEvents;
 import java.util.Map;
 import lombok.extern.jbosslog.JBossLog;
 import org.keycloak.Config;
@@ -219,17 +220,21 @@ public class OrganizationResourceProviderFactory implements RealmResourceProvide
 
   private void userRemoved(UserModel.UserRemovedEvent event) {
     OrganizationProvider orgs = event.getKeycloakSession().getProvider(OrganizationProvider.class);
-    orgs.getUserOrganizationsStream(event.getRealm(), event.getUser())
-        .forEach(
-            org -> {
-              try {
-                org.revokeMembership(event.getUser());
-                org.getRolesByUserStream(event.getUser())
-                    .forEach(r -> r.revokeRole(event.getUser()));
-              } catch (Exception e) {
-                log.warn("error removing user from org", e);
-              }
-            });
+    // Without this, the workflow engine could create state for a user who no longer exists.
+    MembershipEvents.runSuppressed(
+        event.getKeycloakSession(),
+        () ->
+            orgs.getUserOrganizationsStream(event.getRealm(), event.getUser())
+                .forEach(
+                    org -> {
+                      try {
+                        org.revokeMembership(event.getUser());
+                        org.getRolesByUserStream(event.getUser())
+                            .forEach(r -> r.revokeRole(event.getUser()));
+                      } catch (Exception e) {
+                        log.warn("error removing user from org", e);
+                      }
+                    }));
   }
 
   private void organizationCreation(OrganizationModel.OrganizationCreationEvent event) {

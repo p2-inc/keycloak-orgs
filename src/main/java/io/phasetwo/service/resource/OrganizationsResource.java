@@ -27,6 +27,7 @@ import io.phasetwo.service.representation.Invitation;
 import io.phasetwo.service.representation.Organization;
 import io.phasetwo.service.representation.OrganizationsConfig;
 import io.phasetwo.service.util.Invitations;
+import io.phasetwo.service.util.MembershipEvents;
 import jakarta.validation.Valid;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.Consumes;
@@ -402,7 +403,8 @@ public class OrganizationsResource extends OrganizationAdminResource {
   public Response importOrgs(
       KeycloakOrgsRepresentation keycloakOrgsRealmRepresentation,
       @QueryParam("skipMissingMember") Boolean skipMissingMember,
-      @QueryParam("skipMissingIdp") Boolean skipMissingIdp) {
+      @QueryParam("skipMissingIdp") Boolean skipMissingIdp,
+      @QueryParam("triggerWorkflows") Boolean triggerWorkflows) {
 
     log.debugf("Import orgs for %s", realm.getName());
 
@@ -428,10 +430,20 @@ public class OrganizationsResource extends OrganizationAdminResource {
         session.getKeycloakSessionFactory(),
         (session) -> {
           session.getContext().setRealm(realm);
-          organizations.forEach(
-              organizationRepresentation ->
-                  createOrganization(
-                      missingMemberSkip, missingIdpSkip, session, organizationRepresentation));
+          Runnable createOrganizations =
+              () ->
+                  organizations.forEach(
+                      organizationRepresentation ->
+                          createOrganization(
+                              missingMemberSkip,
+                              missingIdpSkip,
+                              session,
+                              organizationRepresentation));
+          if (Boolean.TRUE.equals(triggerWorkflows)) {
+            createOrganizations.run();
+          } else {
+            MembershipEvents.runSuppressed(session, createOrganizations);
+          }
           AdminEventBuilder adminEventClone = adminEvent.clone(session);
 
           // create import event
