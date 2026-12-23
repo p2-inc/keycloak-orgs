@@ -1,17 +1,11 @@
 package io.phasetwo.service.workflow;
 
-import static io.phasetwo.service.Helpers.toJsonString;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
 
-import io.phasetwo.service.importexport.representation.KeycloakOrgsRepresentation;
-import io.phasetwo.service.importexport.representation.OrganizationImportRepresentation;
-import io.phasetwo.service.importexport.representation.OrganizationRepresentation;
-import io.phasetwo.service.importexport.representation.OrganizationRoleRepresentation;
-import io.phasetwo.service.importexport.representation.UserRolesRepresentation;
 import java.io.IOException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -131,22 +125,5 @@ class MembershipModelEventsTest extends AbstractWorkflowTest {
     assertThat(
         recordedEvents(),
         contains("MemberAddedEvent acme " + user, "RoleGrantedEvent acme " + user + " r1"));
-  }
-
-  private void importOrg(String name, String userId, Boolean triggerWorkflows) throws IOException {
-    OrganizationImportRepresentation organization = new OrganizationImportRepresentation();
-    organization.setName(name);
-    OrganizationRoleRepresentation role = new OrganizationRoleRepresentation();
-    role.setName("r1");
-    OrganizationRepresentation representation = new OrganizationRepresentation();
-    representation.setOrganization(organization);
-    representation.setRoles(List.of(role));
-    representation.setMembers(List.of(new UserRolesRepresentation(userId, null, List.of("r1"))));
-    KeycloakOrgsRepresentation body = new KeycloakOrgsRepresentation();
-    body.setOrganizations(List.of(representation));
-
-    var request = orgsRequest().body(toJsonString(body));
-    if (triggerWorkflows != null) request.queryParam("triggerWorkflows", triggerWorkflows);
-    assertStatus(request.post("import"), 200);
   }
 }

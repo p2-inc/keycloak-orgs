@@ -13,6 +13,13 @@ import dasniko.testcontainers.keycloak.KeycloakContainer;
 import io.phasetwo.client.openapi.model.OrganizationRepresentation;
 import io.phasetwo.service.Helpers;
 import io.phasetwo.service.KeycloakOrgsAdminAPI;
+import io.phasetwo.service.importexport.representation.KeycloakOrgsRepresentation;
+import io.phasetwo.service.importexport.representation.OrganizationImportRepresentation;
+import io.phasetwo.service.importexport.representation.OrganizationRoleRepresentation;
+import io.phasetwo.service.importexport.representation.UserRolesRepresentation;
+import io.restassured.config.EncoderConfig;
+import io.restassured.config.RestAssuredConfig;
+import io.restassured.http.ContentType;
 import io.restassured.response.Response;
 import io.restassured.specification.RequestSpecification;
 import java.io.File;
@@ -26,6 +33,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.stream.Stream;
@@ -208,6 +217,25 @@ abstract class AbstractWorkflowTest {
     return orgsRequest().get(orgId + "/roles/" + role + "/users/" + userId).getStatusCode() == 204;
   }
 
+  /** Imports an organization with a role r1 and one member who has it. */
+  void importOrg(String name, String userId, Boolean triggerWorkflows) throws IOException {
+    OrganizationImportRepresentation organization = new OrganizationImportRepresentation();
+    organization.setName(name);
+    OrganizationRoleRepresentation role = new OrganizationRoleRepresentation();
+    role.setName("r1");
+    var representation =
+        new io.phasetwo.service.importexport.representation.OrganizationRepresentation();
+    representation.setOrganization(organization);
+    representation.setRoles(List.of(role));
+    representation.setMembers(List.of(new UserRolesRepresentation(userId, null, List.of("r1"))));
+    KeycloakOrgsRepresentation body = new KeycloakOrgsRepresentation();
+    body.setOrganizations(List.of(representation));
+
+    var request = orgsRequest().body(toJsonString(body));
+    if (triggerWorkflows != null) request.queryParam("triggerWorkflows", triggerWorkflows);
+    assertStatus(request.post("import"), 200);
+  }
+
   // recorded events
 
   /** The membership and role events of this realm, as "type organization-name user-id [role]". */
@@ -219,5 +247,61 @@ abstract class AbstractWorkflowTest {
 
   void clearRecordedEvents() {
     assertStatus(realmRequest(WorkflowProbeProviderFactory.ID).delete("events"), 204);
+  }
+
+  // workflows
+
+  Response postWorkflow(String yaml) {
+    return adminRequest()
+        .config(
+            RestAssuredConfig.config()
+                .encoderConfig(
+                    EncoderConfig.encoderConfig()
+                        .encodeContentTypeAs("application/yaml", ContentType.TEXT)))
+        .contentType("application/yaml")
+        .body(yaml)
+        .post("workflows");
+  }
+
+  /** Creates a workflow and returns its ID. */
+  String createWorkflow(String yaml) {
+    Response response = postWorkflow(yaml);
+    assertStatus(response, 201);
+    String location = response.getHeader("Location");
+    return location.substring(location.lastIndexOf('/') + 1);
+  }
+
+  /** Runs a workflow for a user, without an event. */
+  void activateWorkflow(String workflowId, String userId) {
+    assertStatus(adminRequest().post("workflows/" + workflowId + "/activate/USERS/" + userId), 204);
+  }
+
+  /** The names of the workflows that are waiting to run a delayed step for a user. */
+  List<String> scheduledWorkflows(String userId) {
+    Response response = adminRequest().get("workflows/scheduled/" + userId);
+    assertStatus(response, 200);
+    return response.jsonPath().getList("name");
+  }
+
+  RequestSpecification adminRequest() {
+    return given()
+        .baseUri(container.getAuthServerUrl())
+        .basePath("admin/realms/" + realm)
+        .contentType("application/json")
+        .auth()
+        .oauth2(keycloak.tokenManager().getAccessTokenString());
+  }
+
+  static void await(String description, BooleanSupplier condition) {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+    while (!condition.getAsBoolean()) {
+      assertThat("Timed out waiting: " + description, System.nanoTime() < deadline);
+      try {
+        Thread.sleep(200);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException(e);
+      }
+    }
   }
 }
