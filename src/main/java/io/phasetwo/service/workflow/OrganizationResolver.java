@@ -23,6 +23,10 @@ public final class OrganizationResolver {
    * the workflows of that organization. For the same reason, callers must resolve a reference and
    * then compare IDs, and never compare a reference with the name of an organization.
    *
+   * <p>This only protects IDs that are in use, and unused IDs in UUID format. A custom ID that is
+   * not a UUID can match a name once it is unused, and any unused ID can be given to a new
+   * organization.
+   *
    * @param session the current session
    * @param realm the realm to search
    * @param reference an ID or a name

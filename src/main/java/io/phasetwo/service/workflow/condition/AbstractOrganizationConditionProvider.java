@@ -1,5 +1,7 @@
 package io.phasetwo.service.workflow.condition;
 
+import static io.phasetwo.service.resource.OrganizationResourceProviderFactory.DEFAULT_ADMIN_USERNAME_PREFIX;
+
 import io.phasetwo.service.workflow.OrganizationResolver;
 import io.phasetwo.service.workflow.WorkflowReferences;
 import jakarta.persistence.EntityManager;
@@ -119,7 +121,10 @@ abstract class AbstractOrganizationConditionProvider<E> implements WorkflowCondi
           cb.lessThanOrEqualTo(
               row.<Date>get("createdAt"), Date.from(WorkflowReferences.startedBy(heldFor))));
       where.add(
-          cb.notEqual(username, cb.concat("org-admin-", organization(row).<String>get("id"))));
+          cb.notEqual(
+              username,
+              cb.concat(
+                  DEFAULT_ADMIN_USERNAME_PREFIX, cb.lower(organization(row).<String>get("id")))));
     }
     restrict(cb, row, where);
     return where.toArray(Predicate[]::new);

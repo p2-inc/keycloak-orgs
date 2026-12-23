@@ -147,6 +147,7 @@ public class MembersResource extends OrganizationAdminResource {
 
     log.debugf("Remove member %s from %s %s", userId, realm.getName(), organization.getId());
     UserModel member = session.users().getUserById(realm, userId);
+    if (member == null) throw new NotFoundException();
     if (Memberships.isDefaultAdmin(organization, member)) {
       throw new ForbiddenException("Cannot remove default organization user.");
     }

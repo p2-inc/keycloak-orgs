@@ -192,6 +192,20 @@ abstract class AbstractWorkflowTest {
         .getId();
   }
 
+  /** Creates an organization with a chosen ID. */
+  void createOrg(String id, String name) throws IOException {
+    assertStatus(orgsRequest().body(toJsonString(Map.of("id", id, "name", name))).post(), 201);
+  }
+
+  void renameOrg(String orgId, String name) throws IOException {
+    assertStatus(orgsRequest().body(toJsonString(Map.of("name", name))).put(orgId), 204);
+  }
+
+  /** Changes the organization settings of the realm. Settings left out get their defaults. */
+  void configureOrgs(Map<String, Object> config) throws IOException {
+    assertStatus(orgsRequest().body(toJsonString(config)).put("config"), 200);
+  }
+
   void deleteOrg(String orgId) {
     assertStatus(orgsRequest().delete(orgId), 204);
   }

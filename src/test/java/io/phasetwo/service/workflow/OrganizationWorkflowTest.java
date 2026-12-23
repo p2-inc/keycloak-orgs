@@ -9,6 +9,8 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
 
+import io.phasetwo.service.representation.OrganizationScimRepresentation;
+import io.phasetwo.service.representation.SharedSecretScimAuth;
 import io.restassured.response.Response;
 import java.io.IOException;
 import java.util.List;
@@ -16,6 +18,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.keycloak.admin.client.Keycloak;
 import org.keycloak.representations.idm.ClientRepresentation;
+import org.keycloak.representations.idm.RoleRepresentation;
 import org.keycloak.representations.idm.UserRepresentation;
 import org.keycloak.representations.userprofile.config.UPConfig;
 
@@ -217,7 +220,7 @@ class OrganizationWorkflowTest extends AbstractWorkflowTest {
     String evil = createOrg("evil");
     String audit = createOrg("audit");
     createWorkflow(addToAudit("ext-org-member-added(" + acme + ")"));
-    assertStatus(orgsRequest().body(toJsonString(Map.of("name", acme))).put(evil), 204);
+    renameOrg(evil, acme);
 
     String jane = createUser("jane");
     addMember(evil, jane);
@@ -228,6 +231,123 @@ class OrganizationWorkflowTest extends AbstractWorkflowTest {
     String joe = createUser("joe");
     addMember(evil, joe);
     assertThat(isMember(audit, joe), is(false));
+  }
+
+  /** The cases that docs/workflows.md warns about: an ID is only safe while it is in use. */
+  @Test
+  void unusedIdCanBeTakenByAnotherOrganization() throws IOException {
+    String uuid = createOrg("acme");
+    createOrg("globex-prod", "globex");
+    String audit = createOrg("audit");
+    createWorkflow(
+        addToAudit("ext-org-member-added(" + uuid + ") or ext-org-member-added(globex-prod)"));
+    deleteOrg(uuid);
+    String other = createOrg("other");
+
+    // While the ID is in use, an organization with that name does not match.
+    renameOrg(other, "globex-prod");
+    String jane = createUser("jane");
+    addMember(other, jane);
+    assertThat(isMember(audit, jane), is(false));
+
+    // An ID that is not a UUID can match a name once it is unused.
+    deleteOrg("globex-prod");
+    String joe = createUser("joe");
+    addMember(other, joe);
+    assertThat(isMember(audit, joe), is(true));
+
+    // Any unused ID can be given to a new organization.
+    createOrg(uuid, "recreated");
+    String jim = createUser("jim");
+    addMember(uuid, jim);
+    assertThat(isMember(audit, jim), is(true));
+  }
+
+  @Test
+  void organizationInAnotherRealmIsNotFound() throws IOException {
+    String otherRealm = realm;
+    String theirs = createOrg("acme");
+    createRealm();
+    String ourRealm = realm;
+    String user = createUser("jane");
+
+    for (String reference : List.of("acme", theirs)) {
+      activateWorkflow(createWorkflow(addTo(reference, "ext-org-member-added")), user);
+    }
+
+    realm = otherRealm;
+    assertThat(
+        "only the default admin", orgsRequest().get(theirs + "/members/count").asString(), is("1"));
+    keycloak.realm(otherRealm).remove();
+    realm = ourRealm;
+  }
+
+  @Test
+  void rolledBackRequestStartsNothing() throws IOException {
+    String audit = createOrg("audit");
+    createWorkflow(addToAudit("ext-org-member-added"));
+    String user = createUser("jane");
+    Map<String, Object> valid =
+        Map.of(
+            "organization", Map.of("name", "acme"),
+            "roles", List.of(),
+            "members", List.of(Map.of("id", user, "roles", List.of())));
+    Map<String, Object> invalid =
+        Map.of(
+            "organization", Map.of("name", "globex"),
+            "roles", List.of(),
+            "members", List.of(Map.of("username", "missing", "roles", List.of())));
+
+    Response response =
+        orgsRequest()
+            .queryParam("triggerWorkflows", true)
+            .body(toJsonString(Map.of("organizations", List.of(valid, invalid))))
+            .post("import");
+
+    assertStatus(response, 400);
+    // The first organization was imported, with its member, before the second one failed.
+    assertThat(recordedEvents(), contains("MemberAddedEvent acme " + user));
+    assertThat(isMember(audit, user), is(false));
+  }
+
+  @Test
+  void provisioningOverScimStartsTheSameWorkflow() throws IOException {
+    configureOrgs(Map.of("scimEnabled", true));
+    RoleRepresentation managed = new RoleRepresentation();
+    managed.setName("scim-managed");
+    keycloak.realm(realm).roles().create(managed);
+    String acme = createOrg("acme");
+    createRole(acme, "basic-user");
+    SharedSecretScimAuth auth = new SharedSecretScimAuth();
+    auth.setSharedSecret("scim-secret");
+    OrganizationScimRepresentation scim = new OrganizationScimRepresentation();
+    scim.setEnabled(true);
+    scim.setAuth(auth);
+    assertStatus(orgsRequest().body(toJsonString(scim)).post(acme + "/scim"), 201);
+    createWorkflow(ONBOARDING);
+
+    Response created =
+        given()
+            .baseUri(container.getAuthServerUrl())
+            .basePath("realms/" + realm + "/scim/v2/organizations/" + acme)
+            .contentType("application/scim+json")
+            .accept("application/scim+json")
+            .auth()
+            .oauth2("scim-secret")
+            .body(
+                Map.of(
+                    "schemas",
+                    List.of("urn:ietf:params:scim:schemas:core:2.0:User"),
+                    "userName",
+                    "jane",
+                    "active",
+                    true,
+                    "emails",
+                    List.of(Map.of("value", "jane@example.com", "primary", true))))
+            .post("Users");
+
+    assertStatus(created, 201);
+    assertThat(hasRole(acme, "basic-user", created.jsonPath().getString("id")), is(true));
   }
 
   @Test
@@ -276,6 +396,24 @@ class OrganizationWorkflowTest extends AbstractWorkflowTest {
 
     assertThat(isMember(acme, admin), is(true));
     assertThat(hasRole(acme, "view-members", admin), is(true));
+  }
+
+  @Test
+  void stepsSkipTheDefaultAdminOfAnOrganizationWithAnUppercaseId() throws IOException {
+    createOrg("Acme-Prod", "acme");
+    String admin = defaultAdmin("acme-prod");
+
+    activateWorkflow(
+        createWorkflow(
+            """
+            name: remove from all
+            steps:
+              - uses: ext-org-remove-member
+                with: { organization: "*" }
+            """),
+        admin);
+
+    assertThat(isMember("Acme-Prod", admin), is(true));
   }
 
   @Test

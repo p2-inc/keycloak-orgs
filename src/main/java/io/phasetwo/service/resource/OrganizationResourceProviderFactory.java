@@ -41,6 +41,9 @@ public class OrganizationResourceProviderFactory implements RealmResourceProvide
 
   public static final String ID = "orgs";
 
+  /** Followed by the ID of the organization, in lowercase. */
+  public static final String DEFAULT_ADMIN_USERNAME_PREFIX = "org-admin-";
+
   @Override
   public String getId() {
     return ID;
@@ -316,7 +319,14 @@ public class OrganizationResourceProviderFactory implements RealmResourceProvide
     }
   }
 
+  /**
+   * The username of the default admin of an organization. In lowercase, because Keycloak stores
+   * usernames in lowercase and an organization can have a custom ID with uppercase letters.
+   *
+   * @param org the organization
+   * @return the username, as Keycloak stores it
+   */
   public static String getDefaultAdminUsername(OrganizationModel org) {
-    return String.format("org-admin-%s", org.getId());
+    return DEFAULT_ADMIN_USERNAME_PREFIX + org.getId().toLowerCase();
   }
 }

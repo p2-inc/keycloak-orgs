@@ -222,6 +222,18 @@ class ScheduledOrganizationWorkflowTest extends AbstractWorkflowTest {
     assertCondition("ext-org-role-held-for", "r=30d");
   }
 
+  @Test
+  void timedConditionsExcludeTheDefaultAdminOfAnOrganizationWithAnUppercaseId() throws Exception {
+    createOrg("Acme-Prod", "acme");
+    String admin = defaultAdmin("acme-prod");
+    setMemberAge("Acme-Prod", admin, OLD);
+    setRoleAge("Acme-Prod", "view-members", admin, OLD);
+
+    assertCondition("ext-org-is-member", "acme", admin);
+    assertCondition("ext-org-member-for", "acme=14d");
+    assertCondition("ext-org-role-held-for", "acme/view-members=14d");
+  }
+
   /** Checks which users a condition is true for, in both ways that Keycloak uses it. */
   private void assertCondition(String id, String parameter, String... expectedUsers) {
     var request = realmRequest(WorkflowProbeProviderFactory.ID).queryParam("id", id);

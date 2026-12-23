@@ -64,7 +64,9 @@ steps:
 ```
 
 - Prefer IDs to names. If an organization is renamed or deleted, another one can take its name.
+- **An ID is only safe while the organization exists.** Before you delete an organization, delete or change the workflows that name it. Anyone who can create organizations can choose the ID of a new one, including an ID that was used before. If the ID is not a UUID, for example `acme-prod`, an organization admin can also match it by renaming their organization to `acme-prod` once it is unused.
 - Do not rely on an organization attribute that organization admins can edit, for example with `ext-org-event-attribute`.
+- **Do not let users choose a username that starts with `org-admin-`.** The default admin of an organization is recognized only by its username, `org-admin-` and the organization ID. If an organization has no default admin, a user who takes that name starts no workflows and is skipped by steps and timed conditions in that organization, so their access there does not expire. Consider this if you allow self-registration, username changes, or usernames from an identity provider.
 
 ## Referring to organizations and roles
 
@@ -103,7 +105,7 @@ If the parameter names an organization that does not exist, the event does not m
 
 ### Filtering by attribute
 
-`ext-org-event-attribute` narrows the events above to organizations with an attribute. Its parameter is `key`, for any value, or `key=value`, split at the first `=`. It does nothing on its own, so combine it with an event:
+`ext-org-event-attribute` narrows the events above to organizations with an attribute. Its parameter is `key`, for any value, or `key=value`, split at the first `=`. **Always combine it with an event, using `and`:**
 
 ```yaml
 name: Welcome trial members
@@ -113,6 +115,8 @@ steps:
     with:
       role: trial-user
 ```
+
+On its own, or after `or`, it does not filter. It then starts the workflow for all four events, including removals, in every organization with the attribute. Keycloak does not reject such a workflow when it is saved.
 
 It cannot be used in `if`, because conditions are checked again before each delayed step, when the event is no longer available.
 
@@ -153,7 +157,9 @@ Use these in `if`. They look at the current state of the user, not at the event.
 
 **Leaving out `organization`** means the organization of the event that started the workflow. That is only possible for steps that run immediately, before any step with `after`, in a workflow that starts on an event. Anywhere else, saving the workflow fails. The event is also lost if the step is retried, if the workflow restarts, or if someone activates the workflow manually. The step then logs a warning and does nothing.
 
-If the organization or a role does not exist when a step runs, it logs a warning and continues with any remaining roles. Steps always skip service accounts and the default admin of the organization. They do not create Keycloak admin events or user events, but they can start other workflows.
+If the organization or a role does not exist when a step runs, it logs a warning and continues with any remaining roles. Steps always skip service accounts and the default admin of the organization. They can start other workflows.
+
+Steps do not create Keycloak admin events or user events. Changes made by workflows are therefore missing from the audit log, and from anything that listens to those events, such as webhooks.
 
 ## Recipes
 
@@ -217,6 +223,7 @@ Each login restarts the 90 days. Users who have not logged in since the workflow
 - **Delayed steps do not know the triggering organization.** Name it in the step.
 - **Schedules can get stuck on users that never change.** A schedule selects up to `batch-size` users (100 by default) in no particular order. If the steps do not make the condition false, the same users can be selected every time and keep others from being processed. Make sure that the steps undo what the condition looks for, as in the example above.
 - **Schedules skip some federated users.** They only select users who are stored in the Keycloak database.
+- **Workflows can start each other forever.** For example, one workflow revokes a role when it is granted, and another grants it when it is revoked. Do not rely on Keycloak to stop such a loop. Check that the steps of one workflow do not undo those of another.
 - **No events on deletion.** Deleting an organization or an organization role does not start workflows for the users who were in it.
 
 ## Operation

@@ -11,8 +11,12 @@ import org.keycloak.models.workflow.WorkflowEvent;
 import org.keycloak.models.workflow.WorkflowExecutionContext;
 
 /**
- * Filters the organization events of the other providers by an attribute of the organization. It
- * never starts a workflow by itself, because it supports no events of its own.
+ * Filters the organization events of the other providers by an attribute of the organization.
+ *
+ * <p>Only a filter when combined with one of those providers using {@code and}. Keycloak evaluates
+ * each term of {@code on} separately, so alone, or after {@code or}, this one is true for every
+ * organization event with the attribute and starts the workflow. That cannot be rejected when a
+ * workflow is saved, because Keycloak does not let event providers validate their use.
  */
 public class EventAttributeProvider extends AbstractWorkflowEventProvider {
 

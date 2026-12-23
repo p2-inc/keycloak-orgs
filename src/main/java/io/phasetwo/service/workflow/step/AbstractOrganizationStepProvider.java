@@ -11,7 +11,7 @@ import java.time.Duration;
 import java.util.Date;
 import java.util.List;
 import java.util.function.Consumer;
-import org.jboss.logging.Logger;
+import lombok.extern.jbosslog.JBossLog;
 import org.keycloak.component.ComponentModel;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
@@ -28,13 +28,12 @@ import org.keycloak.models.workflow.WorkflowStepProvider;
  * cannot fix is logged and skipped, only unexpected exceptions propagate, and every step can safely
  * run more than once.
  */
+@JBossLog
 abstract class AbstractOrganizationStepProvider implements WorkflowStepProvider {
 
   static final String CONFIG_ORGANIZATION = "organization";
   static final String CONFIG_ROLE = "role";
   static final String CONFIG_HELD_FOR = "held-for";
-
-  private static final Logger log = Logger.getLogger(AbstractOrganizationStepProvider.class);
 
   protected final KeycloakSession session;
   protected final ComponentModel model;

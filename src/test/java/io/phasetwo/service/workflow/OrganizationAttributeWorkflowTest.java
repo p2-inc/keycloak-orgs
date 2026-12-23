@@ -41,6 +41,29 @@ class OrganizationAttributeWorkflowTest extends AbstractWorkflowTest {
     assertThat(isMember(byKey, inPlain), is(false));
   }
 
+  /** Why docs/workflows.md says to always combine the filter with an event, using "and". */
+  @Test
+  void eventAttributeStartsWorkflowsUnlessCombinedWithAnEvent() throws IOException {
+    String trial = createOrg("trial");
+    setOrgAttributes(trial, Map.of("plan", List.of("trial")));
+    String alone = createOrg("alone");
+    String either = createOrg("either");
+    String both = createOrg("both");
+    String jane = createUser("jane");
+    addMember(trial, jane);
+    createWorkflow(addTo("alone", "ext-org-event-attribute(plan=trial)"));
+    createWorkflow(
+        addTo("either", "ext-org-role-granted(r) or ext-org-event-attribute(plan=trial)"));
+    createWorkflow(
+        addTo("both", "ext-org-role-granted(r) and ext-org-event-attribute(plan=trial)"));
+
+    removeMember(trial, jane);
+
+    assertThat(isMember(alone, jane), is(true));
+    assertThat(isMember(either, jane), is(true));
+    assertThat(isMember(both, jane), is(false));
+  }
+
   private String joinWithRole(String org, String username) throws IOException {
     createRole(org, "r");
     String user = createUser(username);

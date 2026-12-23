@@ -8,6 +8,7 @@ import static org.hamcrest.Matchers.is;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class MembershipModelEventsTest extends AbstractWorkflowTest {
@@ -95,6 +96,24 @@ class MembershipModelEventsTest extends AbstractWorkflowTest {
     String robot = createServiceAccount("robot");
     addMember(org, robot);
     grantRole(org, "view-members", robot);
+
+    assertThat(recordedEvents(), empty());
+  }
+
+  @Test
+  void defaultAdminOfAnOrganizationWithAnUppercaseIdPublishesNothing() throws IOException {
+    createOrg("Acme-Prod", "acme");
+
+    assertThat(recordedEvents(), empty());
+  }
+
+  /** The default admin is recognized by its username only, as docs/workflows.md warns. */
+  @Test
+  void userNamedLikeTheDefaultAdminPublishesNothing() throws IOException {
+    configureOrgs(Map.of("createAdminUserEnabled", false));
+    String org = createOrg("acme");
+
+    addMember(org, createUser("org-admin-" + org));
 
     assertThat(recordedEvents(), empty());
   }
