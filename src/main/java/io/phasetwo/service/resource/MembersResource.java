@@ -70,7 +70,11 @@ public class MembersResource extends OrganizationAdminResource {
   @Produces(MediaType.APPLICATION_JSON)
   public UserWithOrgs getMemberUser(
       @PathParam("userId") String userId, @QueryParam("includeOrgs") Boolean includeOrgs) {
-    return toMemberRepresentation(requireMember(userId), Boolean.TRUE.equals(includeOrgs));
+    UserModel member = requireMember(userId);
+    if (member.getServiceAccountClientLink() != null) {
+      throw new NotFoundException();
+    }
+    return toMemberRepresentation(member, Boolean.TRUE.equals(includeOrgs));
   }
 
   private UserWithOrgs toMemberRepresentation(UserModel member, boolean includeOrgs) {
