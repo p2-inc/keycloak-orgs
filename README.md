@@ -241,6 +241,17 @@ You can configure the mapper, by going to **Clients** > **_your-client-name_** >
 
 ![mapper](./docs/assets/mapper.png)
 
+#### LDAP organization membership mapper
+
+In **User federation**, open an LDAP provider with **Import users** enabled. On its **Mappers** tab, add a mapper of type `phasetwo-organization-membership-ldap-mapper`.
+
+- **LDAP attribute** is the LDAP user attribute that supplies the memberships. Each value in a multivalued attribute is matched to an existing Phase Two organization in the current realm. Use an attribute that only trusted directory administrators can write.
+- **Match organization by** defaults to `name`. Choose `id` to use organization IDs, which stay stable when organizations are renamed. The mapper logs a warning for unknown values and skips them.
+- **Organization roles** accepts an optional comma-separated list of existing role names to grant in each matched organization. Missing roles are skipped with a warning.
+- **LDAP-managed organization IDs** accepts an optional comma-separated list of organization IDs. By default, all existing memberships are preserved. On user sync, the mapper removes memberships in the listed organizations when they are absent from that user's LDAP attribute, including manually granted memberships and their organization roles. A missing, empty, or incomplete LDAP attribute preserves existing memberships. Assign each listed organization to a single authoritative mapper for the same users.
+
+The mapper applies during user import and LDAP user synchronization. Run **Synchronize all users** on the LDAP provider after adding the mapper to apply it to existing imported users. Create the organizations and any configured roles before syncing. The mapper reads LDAP and stores the resulting memberships in Keycloak.
+
 ### Authentication
 
 #### Invitations
