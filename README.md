@@ -243,7 +243,7 @@ You can configure the mapper, by going to **Clients** > **_your-client-name_** >
 
 #### LDAP organization membership mapper
 
-In **User federation**, open an LDAP provider with **Import users** enabled. On its **Mappers** tab, add a mapper of type `phasetwo-organization-membership-ldap-mapper`.
+In **User federation**, open an LDAP provider with **Import users** enabled. On its **Mappers** tab, add a mapper of type `phasetwo-org-membership-ldap-mapper`.
 
 - **LDAP attribute** is the LDAP user attribute that supplies the memberships. Each value in a multivalued attribute is matched to an existing Phase Two organization in the current realm. Use an attribute that only trusted directory administrators can write.
 - **Match organization by** defaults to `name`. Choose `id` to use organization IDs, which stay stable when organizations are renamed. The mapper logs a warning for unknown values and skips them.

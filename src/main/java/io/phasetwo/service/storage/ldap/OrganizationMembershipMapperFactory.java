@@ -17,7 +17,7 @@ import org.keycloak.storage.ldap.mappers.LDAPStorageMapperFactory;
 
 @AutoService(LDAPStorageMapperFactory.class)
 public class OrganizationMembershipMapperFactory extends AbstractLDAPStorageMapperFactory {
-  public static final String PROVIDER_ID = "phasetwo-organization-membership-ldap-mapper";
+  public static final String PROVIDER_ID = "phasetwo-org-membership-ldap-mapper";
   public static final String LDAP_ATTRIBUTE = "ldap.attribute";
   public static final String MATCH_BY = "organization.match.by";
   public static final String ORGANIZATION_ROLES = "organization.roles";
@@ -35,8 +35,7 @@ public class OrganizationMembershipMapperFactory extends AbstractLDAPStorageMapp
 
   @Override
   public String getHelpText() {
-    return "Map LDAP attribute values to Phase Two organization memberships on user import and"
-               + " sync.";
+    return "Grant organization memberships from an LDAP attribute on user import and sync.";
   }
 
   @Override
