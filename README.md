@@ -248,7 +248,11 @@ In **User federation**, open an LDAP provider with **Import users** enabled. On 
 - **LDAP attribute** is the LDAP user attribute that supplies the memberships. Each value in a multivalued attribute is matched to an existing Phase Two organization in the current realm. Use an attribute that only trusted directory administrators can write.
 - **Match organization by** defaults to `name`. Choose `id` to use organization IDs, which stay stable when organizations are renamed. The mapper logs a warning for unknown values and skips them.
 - **Organization roles** accepts an optional comma-separated list of existing role names to grant in each matched organization. Missing roles are skipped with a warning.
-- **LDAP-managed organization IDs** accepts an optional comma-separated list of organization IDs. By default, all existing memberships are preserved. On user sync, the mapper removes memberships in the listed organizations when they are absent from that user's LDAP attribute, including manually granted memberships and their organization roles. A missing, empty, or incomplete LDAP attribute preserves existing memberships. Assign each listed organization to a single authoritative mapper for the same users.
+- **LDAP-managed organization IDs** accepts an optional comma-separated list of organization IDs. Leave it empty to preserve all existing memberships. When syncing an existing user, the mapper removes membership in each listed organization that does not match any value in the user's LDAP attribute. This includes manually granted memberships and their organization roles. Assign each listed organization to a single authoritative mapper for the same users.
+
+With removal enabled, a complete, nonempty attribute containing only unknown values removes **all of that user's managed memberships**. Unknown values generate warnings but do not count as sync failures. A typo or an old name after a rename can therefore remove access. Use ID matching if organization names may change.
+
+A missing or empty attribute preserves existing memberships. If Keycloak reports an incomplete LDAP range, the mapper grants memberships for the values it received and skips removals for that user during this sync.
 
 The mapper applies during user import and LDAP user synchronization. Run **Synchronize all users** on the LDAP provider after adding the mapper to apply it to existing imported users. Create the organizations and any configured roles before syncing. The mapper reads LDAP and stores the resulting memberships in Keycloak.
 
