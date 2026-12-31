@@ -112,4 +112,47 @@ public interface OrganizationModel extends WithAttributes {
   interface OrganizationCreationEvent extends OrganizationEvent {}
 
   interface OrganizationRemovedEvent extends OrganizationEvent {}
+
+  /**
+   * A change to what one user holds in one organization. Published synchronously, in the session and
+   * transaction that made the change.
+   *
+   * <p>{@link #getOrganizationId()} and {@link #getUserId()} are captured when the event is built and
+   * can be kept. {@link #getOrganization()}, {@link #getRealm()} and {@link #getKeycloakSession()}
+   * belong to the publishing session and are valid only while the event is being handled
+   * synchronously. Code that runs later, such as a workflow step, must load what it needs by ID in
+   * its own session.
+   *
+   * <p>Not published for service accounts, for the default admin of an organization, when a user, an
+   * organization or an organization role is deleted, or by an import that did not ask for it.
+   */
+  interface OrganizationMembershipEvent extends OrganizationEvent {
+    String getOrganizationId();
+
+    String getUserId();
+  }
+
+  /** A user became a member of an organization. */
+  interface MemberAddedEvent extends OrganizationMembershipEvent {}
+
+  /**
+   * A user is no longer a member of an organization. Follows one {@link RoleRevokedEvent} for each
+   * role the user held there.
+   */
+  interface MemberRemovedEvent extends OrganizationMembershipEvent {}
+
+  /**
+   * A change to one role of one user in one organization. The role name is captured when the event is
+   * built and can be kept. See {@link OrganizationMembershipEvent} for how long the other values are
+   * valid.
+   */
+  interface OrganizationRoleEvent extends OrganizationMembershipEvent {
+    String getRoleName();
+  }
+
+  /** A user was granted an organization role. */
+  interface RoleGrantedEvent extends OrganizationRoleEvent {}
+
+  /** A user lost an organization role. */
+  interface RoleRevokedEvent extends OrganizationRoleEvent {}
 }

@@ -51,6 +51,7 @@ The extensions herein are used in the [Phase Two](https://phasetwo.io) cloud off
       - [IdP Discovery](#idp-discovery)
       - [Conditional Attributes](#conditional-attributes)
     - [Import/Export organizations](#importexport-organizations)
+    - [Workflows](#workflows)
     - [Active Organization](#active-organization)
     - [Global organization settings](#global-organization-settings)
     - [Organizations shared IDPs](#organizations-shared-idps)
@@ -223,6 +224,12 @@ For more information you can refer to: [Events](./docs/events.md)
 ### Import/Export organizations
 
 For more information you can refer to: [Import/Export](./docs/import-export.md)
+
+### Workflows
+
+Organization events, conditions and steps for [Keycloak Workflows](https://www.keycloak.org/docs/latest/server_admin/index.html#managing_workflows), for example to grant a role to new members or to expire a role after some time.
+
+For more information you can refer to: [Workflows](./docs/workflows.md)
 
 ### Mappers
 

@@ -748,6 +748,10 @@ class OrganizationResourceTest extends AbstractOrganizationTest {
     assertThat(representations, hasSize(1));
     assertThat(representations.get(0).getName(), is("example"));
 
+    // a user that does not exist
+    response = deleteRequest(id, "members", "no-such-user");
+    assertThat(response.getStatusCode(), is(Status.NOT_FOUND.getStatusCode()));
+
     // delete membership and check
     response = deleteRequest(id, "members", user.getId());
     assertThat(response.getStatusCode(), is(Status.NO_CONTENT.getStatusCode()));

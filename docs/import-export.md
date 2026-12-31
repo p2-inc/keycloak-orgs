@@ -21,7 +21,7 @@ This documents describes the functionality for importing and exporting organizat
 ## Import
 
 Organizations can be imported, by performing a `POST` http call to `orgs/import` endpoint.  <br>
-The endpoint support two query parameters `skipMissingMember` and `skipMissingIdp`. <br>
+The endpoint supports three query parameters: `skipMissingMember`, `skipMissingIdp` and `triggerWorkflows`. <br>
 You can set a custom ID for an organization — for example, if you want to reuse an existing ID. If the `id` property is not specified, one will be generated automatically. <br>
 
 
@@ -29,6 +29,8 @@ The import functionality is transactional meaning that all elements in the `orga
 
 
 If both `skipMissingMember` and `skipMissingIdp`are set to `false` the import will be strict, meaning that the realm should contain the all users and idps which are referred in the import json file. <br>
+
+By default, importing members and their roles does not start [workflows](./workflows.md). Set `triggerWorkflows` to `true` to start workflows that use `ext-org-member-added` or `ext-org-role-granted`. Each workflow starts at most once per user in one import, even if the user is a member of several imported organizations. <br>
 
 E.q.:
 ```

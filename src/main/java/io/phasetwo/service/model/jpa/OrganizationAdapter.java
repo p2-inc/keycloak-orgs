@@ -395,6 +395,7 @@ public class OrganizationAdapter implements OrganizationModel, JpaModel<ExtOrgan
     // owning side of the association, so em.persist above fully writes the row. Adding to the
     // inverse collection only syncs it in memory, and doing so initializes the LAZY collection,
     // reading every membership row of the organization on the auto-join login path.
+    MembershipEventPublisher.memberAdded(session, realm, this, user);
   }
 
   @Override
@@ -407,16 +408,22 @@ public class OrganizationAdapter implements OrganizationModel, JpaModel<ExtOrgan
     }
     em.remove(member);
 
-    getRolesEntityByUserStream(user)
-        .forEach(
-            e -> {
-              OrganizationRoleEntity role = e.getRole();
-              if (isLoaded(em, role, "userMappings")) {
-                role.getUserMappings().remove(e);
-              }
-              em.remove(e);
-            });
+    List<UserOrganizationRoleMappingEntity> mappings = getRolesEntityByUserStream(user).toList();
+    List<String> roleNames = mappings.stream().map(e -> e.getRole().getName()).toList();
+    mappings.forEach(
+        e -> {
+          OrganizationRoleEntity role = e.getRole();
+          if (isLoaded(em, role, "userMappings")) {
+            role.getUserMappings().remove(e);
+          }
+          em.remove(e);
+        });
     if (user.getEmail() != null) revokeInvitations(user.getEmail());
+
+    // Publish only once everything is removed, so that listeners see the final state.
+    roleNames.forEach(
+        name -> MembershipEventPublisher.roleRevoked(session, realm, this, user, name));
+    MembershipEventPublisher.memberRemoved(session, realm, this, user);
   }
 
   @Override

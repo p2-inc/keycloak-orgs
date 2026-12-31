@@ -8,6 +8,7 @@ import io.phasetwo.service.model.jpa.entity.OrganizationRoleEntity;
 import io.phasetwo.service.model.jpa.entity.UserOrganizationRoleMappingEntity;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import org.keycloak.common.util.MultivaluedHashMap;
@@ -68,6 +69,11 @@ public class OrganizationMemberAdapter
         .map(UserOrganizationRoleMappingEntity::getRole)
         .map(OrganizationRoleEntity::getName)
         .toList();
+  }
+
+  @Override
+  public Date getCreatedAt() {
+    return organizationMemberEntity.getCreatedAt();
   }
 
   @Override
